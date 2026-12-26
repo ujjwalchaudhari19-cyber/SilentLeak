@@ -93,3 +93,92 @@ def test_masked_history_and_confirmed_window(live_engine):
     assert alert["status"] == "confirmed_leak"
     assert alert["daily_loss_inr"] == 39680 > initial["daily_loss_inr"]
     assert live_engine.get(f"/api/replay/{key}").json()["saved_inr"] == 18 * 39680
+
+
+def test_history_recovery_and_isolation(live_engine):
+    client = live_engine
+
+    def simulate(name):
+        return client.post("/api/demo/" + name)
+
+    def history():
+        return client.get("/api/incidents").json()
+
+    a = simulate("release").json()["alerts"][0]
+    key = dict(alert_id=a["alert_id"], start=a["leak_dates"][0])
+    assert client.post(
+        "/api/incidents", json={**key, "action": "investigate"}
+    ).is_success
+    monitor = {**key, "action": "monitor", "fixed_on": a["leak_dates"][-1]}
+    assert client.post("/api/incidents", json=monitor).status_code == 409
+    assert vote(client, a["alert_id"]).is_success
+    assert client.post("/api/incidents", json=monitor).is_success
+    assert simulate("release").is_success
+    assert history()[0]["progress"]["recovery"] == "insufficient"
+    assert simulate("invalid").status_code == 422
+    assert simulate("recovery").json()["alerts"] == []
+    assert history()[0]["progress"]["stage"] == "resolved"
+    assert not history()[0]["current"]
+    assert simulate("recurrence").is_success
+    assert history()[-1]["progress"]["recovery"] == "regressed"
+    assert client.get("/api/privacy/status").is_success
+    token = client.post("/api/auth/guest", json={}).json()["access_token"]
+    client.headers["Authorization"] = "Bearer " + token
+    assert history() == []
+    assert client.post("/api/incidents", json=monitor).status_code == 404
+
+
+def test_quality_preserves_feed(live_engine):
+    from ..demo import fixture
+
+    r = live_engine.post(
+        "/api/validate", files={"file": ("test.csv", fixture("duplicate"), "text/csv")}
+    )
+    assert r.json()["duplicates"] == 1
+    assert live_engine.get("/api/incidents").json() == []
+
+
+def test_legacy_schema_upgrade(tmp_path):
+    from .. import db
+    from contextlib import closing
+    import sqlite3
+
+    path = tmp_path / "previous.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(db.LEGACY)
+        conn.execute(
+            "INSERT INTO alerts VALUES(?,?,?,?,?)",
+            (
+                "owner",
+                "id",
+                "scan",
+                '{"leak_dates":["2026-10-10"],"status":"confirmed_leak"}',
+                "{}",
+            ),
+        )
+    db.initialize(path)
+    db.initialize(path)
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute(
+            "SELECT start_date,current,json_extract(progress,'$.stage') FROM alerts"
+        ).fetchone() == ("2026-10-10", 1, "confirmed")
+
+
+def test_archived_review(live_engine):
+    a = live_engine.post("/api/demo/release").json()["alerts"][0]
+    assert live_engine.post("/api/demo/healthy").is_success
+    response = live_engine.post(
+        "/api/feedback",
+        params={"start": a["leak_dates"][0]},
+        json={"alert_id": a["alert_id"], "verdict": "real_leak"},
+    )
+    assert response.json()["alerts"] == []
+    assert (
+        live_engine.get("/api/incidents").json()[0]["progress"]["stage"] == "confirmed"
+    )
+
+
+def test_simulated_worker(live_engine):
+    from ..worker import once
+
+    assert once(live_engine, demo=True) == 1

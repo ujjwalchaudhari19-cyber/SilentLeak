@@ -6,7 +6,7 @@ from uuid import uuid4
 import pandas as pd
 from fastapi import HTTPException
 
-from . import db, reranker
+from . import db, reranker, incidents
 from .aggregates import COLUMNS, validate_csv
 from .errors import problem
 from .schemas import Alert, Replay, ScanResult, Validation
@@ -111,6 +111,11 @@ def scan(state, conn, owner, raw, promos):
         )
         alerts = [Alert.model_validate(a) for a in results]
         replays = build_replays(engine, df, alerts, set(skip_dates).union(promos))
+        scan_id = "scn_" + uuid4().hex
+        with db.write(conn):
+            reranker.rank(conn, owner, alerts, state.min_labels)
+            db.store_feed(conn, owner, scan_id, alerts, replays)
+            incidents.verify(conn, owner, df)
     except HTTPException:
         raise
     except Exception:  # noqa: BLE001 - external engine errors may include CSV values
@@ -120,10 +125,6 @@ def scan(state, conn, owner, raw, promos):
     finally:
         del df, raw
         gc.collect()
-    scan_id = "scn_" + uuid4().hex
-    with db.write(conn):
-        reranker.rank(conn, owner, alerts, state.min_labels)
-        db.store_feed(conn, owner, scan_id, alerts, replays)
     return ScanResult(
         scan_id=scan_id,
         validation=validation,

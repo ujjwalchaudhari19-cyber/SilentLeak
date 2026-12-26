@@ -9,12 +9,37 @@ from .schemas import Alert, Mode
 
 
 def features(a: Alert):
-    return {
+    feats = {
         "drop": abs(a.drop_pts) / 100,
         "volume": log1p(a.attempts),
         "loss": log1p(a.daily_loss_inr),
         "severity": a.severity,
+        "has_release_hint": int(bool(a.release_hint)),
         **{"tag:" + tag: 1 for tag in a.tags},
+    }
+    if a.intelligence is not None:
+        feats["confidence"] = a.intelligence.confidence.score / 100.0
+        feats["group_size"] = log1p(a.intelligence.group_size)
+        feats["drop_pct"] = abs(a.drop_pct) / 100.0
+    return feats
+
+
+def explain_ranking(conn, owner, minimum: int) -> dict:
+    """Report current feedback-learning status without exposing raw data."""
+    rows = conn.execute(
+        "SELECT verdict FROM feedback_weights WHERE owner=?",
+        (owner,),
+    ).fetchall()
+    real_count = sum(1 for r in rows if r["verdict"] == "real_leak")
+    false_count = sum(1 for r in rows if r["verdict"] == "false_alarm")
+    ready = min(real_count, false_count) >= minimum
+    return {
+        "ranking_mode": "scikit_learn" if ready else "rupee_loss",
+        "real_leak_labels": real_count,
+        "false_alarm_labels": false_count,
+        "min_labels_per_class": minimum,
+        "labels_needed_real": max(0, minimum - real_count),
+        "labels_needed_false": max(0, minimum - false_count),
     }
 
 

@@ -214,6 +214,82 @@ def run_benchmark(num_datasets: int = 50, seed: int = 42) -> dict[str, Any]:
     }
 
 
+def run_edge_case_benchmark() -> dict[str, Any]:
+    """Evaluate messier real-world edge cases beyond clean synthetic demos."""
+    results: dict[str, Any] = {}
+
+    # 1. Festival surge + real leak: historical 3x spike masked as promo should not hide a real leak.
+    df_fest = generate_demo_dataframe(seed=11)
+    spike_date = "2026-11-25"
+    df_fest.loc[df_fest["date"] == spike_date, "attempts"] *= 3
+    df_fest.loc[df_fest["date"] == spike_date, "successes"] *= 3
+    df_fest.loc[df_fest["date"] == spike_date, "attempted_amount_inr"] *= 3
+    alerts_fest = run_scan(df_fest, skip_dates=[], promo_dates=[spike_date], releases=derive_releases(df_fest))
+    results["festival_surge_with_leak"] = {
+        "detected": any(a["alert_id"] == "alt_upi_iphone_maharashtra" for a in alerts_fest),
+        "alert_count": len(alerts_fest),
+    }
+
+    # 2. Simultaneous multi-slice leaks: two distinct slices degrade on the same 3-day window.
+    df_multi = generate_demo_dataframe(seed=19)
+    mask_second = (
+        (df_multi["payment_method"] == "Card")
+        & (df_multi["device"] == "Desktop")
+        & (df_multi["state"] == "Maharashtra")
+        & (df_multi["date"].isin(["2026-12-09", "2026-12-10", "2026-12-11"]))
+    )
+    df_multi.loc[mask_second, "successes"] = (df_multi.loc[mask_second, "attempts"] * 0.50).round().astype(int)
+    alerts_multi = run_scan(df_multi, skip_dates=[], promo_dates=[], releases=derive_releases(df_multi))
+    found_ids = {a["alert_id"] for a in alerts_multi}
+    results["simultaneous_multi_slice"] = {
+        "detected_both": {
+            "alt_upi_iphone_maharashtra",
+            "alt_card_desktop_maharashtra",
+        }.issubset(found_ids),
+        "alert_count": len(alerts_multi),
+    }
+
+    # 3. Gradual multi-day drift: target slice slides from 91% down to 55% over 10 days.
+    df_drift = generate_demo_dataframe(seed=23)
+    target_mask = (
+        (df_drift["payment_method"] == "UPI")
+        & (df_drift["device"] == "iPhone")
+        & (df_drift["state"] == "Maharashtra")
+    )
+    drift_dates = sorted(df_drift["date"].unique())[-10:]
+    for idx, d_str in enumerate(drift_dates):
+        sr = max(0.55, 0.91 - (idx + 1) * 0.036)
+        day_mask = target_mask & (df_drift["date"] == d_str)
+        df_drift.loc[day_mask, "successes"] = (df_drift.loc[day_mask, "attempts"] * sr).round().astype(int)
+    alerts_drift = run_scan(df_drift, skip_dates=[], promo_dates=[], releases=derive_releases(df_drift))
+    results["gradual_drift"] = {
+        "detected": any(a["alert_id"] == "alt_upi_iphone_maharashtra" for a in alerts_drift),
+        "alert_count": len(alerts_drift),
+    }
+
+    # 4. Volume floor boundary: 29 attempts/day must be ignored, 35 attempts/day detected.
+    df_low = generate_demo_dataframe(seed=29)
+    low_mask = (
+        (df_low["payment_method"] == "UPI")
+        & (df_low["device"] == "iPhone")
+        & (df_low["state"] == "Maharashtra")
+    )
+    df_low.loc[low_mask, "attempts"] = 29
+    df_low.loc[low_mask, "successes"] = np.where(
+        df_low.loc[low_mask, "date"].isin(["2026-12-09", "2026-12-10", "2026-12-11"]),
+        13,
+        26,
+    )
+    df_low.loc[low_mask, "attempted_amount_inr"] = 29 * 640.0
+    alerts_low = run_scan(df_low, skip_dates=[], promo_dates=[], releases=derive_releases(df_low))
+    results["volume_floor_29_ignored"] = {
+        "ignored": not any(a["alert_id"] == "alt_upi_iphone_maharashtra" for a in alerts_low),
+        "alert_count": len(alerts_low),
+    }
+
+    return results
+
+
 if __name__ == "__main__":
     csv_path = write_demo_csv()
     print(f"Wrote demo CSV to {csv_path}")

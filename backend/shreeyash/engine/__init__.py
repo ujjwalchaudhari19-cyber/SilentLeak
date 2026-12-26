@@ -14,6 +14,7 @@ import pandas as pd
 
 from .adtributor import prune_with_adtributor
 from .ingestion import derive_releases, validate_and_load
+from .intelligence import analyze_seasonality, detect_recovery
 from .loss_estimator import build_replay_payload, enrich_alerts
 from .scanner import scan_slices
 from .validator import cleanup_memory
@@ -60,4 +61,6 @@ __all__ = [
     "validate_and_load",
     "run_scan",
     "build_replay_frames",
+    "analyze_seasonality",
+    "detect_recovery",
 ]

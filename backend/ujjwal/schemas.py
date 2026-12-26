@@ -77,6 +77,57 @@ class SlicePoint(Contract):
         return self
 
 
+class ConfidenceScore(Contract):
+    score: int = Field(ge=0, le=100)
+    label: Literal["high", "medium", "low"]
+    statistical_strength: float = Field(ge=0)
+    sample_size_adequacy: float = Field(ge=0)
+    baseline_stability: float = Field(ge=0)
+    consistency: float = Field(ge=0)
+
+
+class RevenueForecast(Contract):
+    projected_7d_loss_inr: NonNegativeFloat
+    projected_14d_loss_inr: NonNegativeFloat
+    projected_30d_loss_inr: NonNegativeFloat
+    forecast_7d_low_inr: NonNegativeFloat
+    forecast_7d_high_inr: NonNegativeFloat
+    trend: Literal["accelerating", "steady", "easing"]
+
+
+class RootCauseCorrelation(Contract):
+    primary_correlator: Label
+    sibling_drop_pts: dict[str, float]
+    app_version_shift: Label | None = None
+
+
+class SeasonalityProfile(Contract):
+    weekend_volume_ratio: NonNegativeFloat
+    weekend_sr_delta_pts: float
+    weekly_cycle_strength: float = Field(ge=0, le=1)
+    detected_spike_dates: list[date]
+
+
+class BaselineMeta(Contract):
+    method: Label
+    valid_comparison_days: NonNegativeInt
+    dispersion_sr: NonNegativeFloat
+    ewma_sr: NonNegativeFloat
+    adaptive_lower_sr: NonNegativeFloat
+    adaptive_upper_sr: NonNegativeFloat
+
+
+class AlertIntelligence(Contract):
+    confidence: ConfidenceScore
+    forecast: RevenueForecast
+    correlation: RootCauseCorrelation
+    seasonality: SeasonalityProfile
+    baseline_meta: BaselineMeta
+    group_id: Label | None = None
+    group_size: int = Field(default=1, ge=1)
+    related_alert_ids: list[Label] = Field(default_factory=list)
+
+
 class Alert(Contract):
     alert_id: Label
     rank: int
@@ -101,6 +152,7 @@ class Alert(Contract):
     baseline_series: Baseline
     storewide_daily_series: list[Sales]
     slice_daily_series: list[SlicePoint]
+    intelligence: AlertIntelligence | None = None
 
     @model_validator(mode="after")
     def validate_window(self):

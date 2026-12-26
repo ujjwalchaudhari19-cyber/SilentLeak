@@ -151,3 +151,135 @@ def test_promo_date_excluded_and_replaced_by_earlier_sunday() -> None:
         "wk_minus_2": 158400,
         "wk_minus_1": 158400,
     }
+    assert bl["baseline_method"] == "same_weekday_median"
+    assert bl["adaptive_lower_sr"] <= bl["baseline_sr"] <= bl["adaptive_upper_sr"]
+    assert bl["dispersion_sr"] >= 0.0
+    assert 0.0 <= bl["ewma_sr"] <= 1.0
+
+
+def test_phase2_intelligence_attached_to_demo_alert() -> None:
+    df = generate_demo_dataframe()
+    releases = derive_releases(df)
+    alerts = run_scan(df, skip_dates=[], promo_dates=[], releases=releases)
+    assert len(alerts) == 1
+    intel = alerts[0]["intelligence"]
+
+    conf = intel["confidence"]
+    assert 0 <= conf["score"] <= 100
+    assert conf["label"] == "high"
+    assert conf["statistical_strength"] > 0
+    assert conf["sample_size_adequacy"] > 0
+
+    fc = intel["forecast"]
+    assert fc["projected_7d_loss_inr"] == alerts[0]["daily_loss_inr"] * 7
+    assert fc["projected_30d_loss_inr"] == alerts[0]["daily_loss_inr"] * 30
+    assert fc["forecast_7d_low_inr"] <= fc["projected_7d_loss_inr"] <= fc["forecast_7d_high_inr"]
+    assert fc["trend"] in {"accelerating", "steady", "easing"}
+
+    corr = intel["correlation"]
+    assert corr["primary_correlator"] == "app_version"
+    assert corr["app_version_shift"] == "4.1 -> 4.2"
+    assert isinstance(corr["sibling_drop_pts"], dict)
+
+    seas = intel["seasonality"]
+    assert 0.0 <= seas["weekly_cycle_strength"] <= 1.0
+    assert isinstance(seas["detected_spike_dates"], list)
+
+    bmeta = intel["baseline_meta"]
+    assert bmeta["method"] == "same_weekday_median"
+    assert bmeta["valid_comparison_days"] >= 4
+
+    assert intel["group_id"].startswith("grp_")
+    assert intel["group_size"] == 1
+    assert intel["related_alert_ids"] == []
+
+
+def test_phase2_seasonality_spike_detection() -> None:
+    from backend.shreeyash.engine.intelligence import analyze_seasonality
+
+    df = generate_demo_dataframe()
+    spike_date = "2026-11-25"
+    df.loc[df["date"] == spike_date, "attempts"] *= 3
+    df.loc[df["date"] == spike_date, "successes"] *= 3
+    df.loc[df["date"] == spike_date, "attempted_amount_inr"] *= 3
+
+    seas = analyze_seasonality(df)
+    assert spike_date in seas["detected_spike_dates"]
+
+
+def test_phase2_alert_grouping() -> None:
+    from backend.shreeyash.engine.intelligence import group_related_alerts
+
+    alerts = [
+        {
+            "alert_id": "alt_upi_iphone_maharashtra",
+            "tags": ["UPI", "iPhone", "Maharashtra"],
+            "leak_dates": ["2026-12-09", "2026-12-10", "2026-12-11"],
+            "release_hint": "App v4.2",
+        },
+        {
+            "alert_id": "alt_upi_iphone_karnataka",
+            "tags": ["UPI", "iPhone", "Karnataka"],
+            "leak_dates": ["2026-12-09", "2026-12-10", "2026-12-11"],
+            "release_hint": "App v4.2",
+        },
+        {
+            "alert_id": "alt_card_desktop_delhi",
+            "tags": ["Card", "Desktop", "Delhi"],
+            "leak_dates": ["2026-11-01", "2026-11-02", "2026-11-03"],
+            "release_hint": None,
+        },
+    ]
+    grouped = group_related_alerts(alerts)
+    assert grouped[0]["intelligence"]["group_id"] == grouped[1]["intelligence"]["group_id"]
+    assert grouped[0]["intelligence"]["group_size"] == 2
+    assert grouped[0]["intelligence"]["related_alert_ids"] == ["alt_upi_iphone_karnataka"]
+    assert grouped[2]["intelligence"]["group_id"] != grouped[0]["intelligence"]["group_id"]
+    assert grouped[2]["intelligence"]["group_size"] == 1
+
+
+def test_phase2_automatic_recovery_detection() -> None:
+    from backend.shreeyash.engine.intelligence import detect_recovery
+
+    df = generate_demo_dataframe(days=35, end_date="2026-12-14")
+    # Simulate a fix deployed on 2026-12-11 and full recovery for 2026-12-12..14.
+    leak_mask = (
+        (df["payment_method"] == "UPI")
+        & (df["device"] == "iPhone")
+        & (df["state"] == "Maharashtra")
+        & (df["date"].isin(["2026-12-09", "2026-12-10", "2026-12-11"]))
+    )
+    df.loc[leak_mask, "successes"] = (df.loc[leak_mask, "attempts"] * 0.47).round().astype(int)
+
+    rec_mask = (
+        (df["payment_method"] == "UPI")
+        & (df["device"] == "iPhone")
+        & (df["state"] == "Maharashtra")
+        & (df["date"].isin(["2026-12-12", "2026-12-13", "2026-12-14"]))
+    )
+    df.loc[rec_mask, "successes"] = (df.loc[rec_mask, "attempts"] * 0.91).round().astype(int)
+
+    alert = {
+        "alert_id": "alt_upi_iphone_maharashtra",
+        "tags": ["UPI", "iPhone", "Maharashtra"],
+        "success_rate_before": 91.0,
+        "success_rate_after": 47.0,
+        "daily_loss_inr": 40000,
+        "leak_dates": ["2026-12-09", "2026-12-10", "2026-12-11"],
+    }
+    res = detect_recovery(df, alert, fixed_on="2026-12-11")
+    assert res["status"] == "recovered"
+    assert res["estimated_recovered_daily_inr"] == 40000
+    assert res["days_checked"] == 3
+    assert res["recovered_rate"] >= 89.0
+
+
+def test_phase2_schema_accepts_enriched_alert() -> None:
+    from backend.ujjwal.schemas import Alert
+
+    df = generate_demo_dataframe()
+    alerts = run_scan(df, skip_dates=[], promo_dates=[], releases=derive_releases(df))
+    parsed = Alert.model_validate(alerts[0])
+    assert parsed.intelligence is not None
+    assert parsed.intelligence.confidence.score >= 80
+    assert parsed.intelligence.correlation.primary_correlator == "app_version"

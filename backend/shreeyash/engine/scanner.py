@@ -176,6 +176,8 @@ def scan_slices(
                     "leak_dates": list(test_dates),
                     "baseline_series": baseline_series,
                     "daily_df": daily_slice,
+                    "day_baselines": day_baselines,
+                    "daily_losses": daily_losses,
                 }
                 all_metrics[dim_items] = slice_record
 

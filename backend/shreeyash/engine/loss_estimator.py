@@ -9,6 +9,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .intelligence import (
+    analyze_seasonality,
+    compute_confidence,
+    correlate_root_cause,
+    forecast_revenue_loss,
+    group_related_alerts,
+)
+
 SILENT_LEAK_DETECTION_DAY = 3
 BASIC_ALERT_DAY = 21
 REPLAY_HORIZON_DAYS = 21
@@ -126,6 +134,7 @@ def enrich_alerts(
         return []
 
     storewide_series = build_storewide_series(df)
+    seasonality = analyze_seasonality(df)
     all_dates = sorted(df["date"].astype(str).unique())
     first_date_dt = datetime.strptime(all_dates[0], "%Y-%m-%d")
 
@@ -140,6 +149,17 @@ def enrich_alerts(
         detected_dt = datetime.strptime(item["leak_dates"][-1], "%Y-%m-%d")
         leak_start_day = (leak_start_dt - first_date_dt).days + 1
         detected_day = (detected_dt - first_date_dt).days + 1
+
+        day_baselines = item.get("day_baselines") or []
+        last_bl = day_baselines[-1] if day_baselines else {}
+        baseline_meta = {
+            "method": last_bl.get("baseline_method", "same_weekday_median"),
+            "valid_comparison_days": int(last_bl.get("valid_comparison_days", 0)),
+            "dispersion_sr": float(last_bl.get("dispersion_sr", 0.0)),
+            "ewma_sr": float(last_bl.get("ewma_sr", 0.0)),
+            "adaptive_lower_sr": float(last_bl.get("adaptive_lower_sr", 0.0)),
+            "adaptive_upper_sr": float(last_bl.get("adaptive_upper_sr", 1.0)),
+        }
 
         alert_obj: dict[str, Any] = {
             "alert_id": make_alert_id(item["tags"]),
@@ -165,9 +185,17 @@ def enrich_alerts(
             "baseline_series": item["baseline_series"],
             "storewide_daily_series": storewide_series,
             "slice_daily_series": build_slice_series(item["daily_df"]),
+            "intelligence": {
+                "confidence": compute_confidence(item),
+                "forecast": forecast_revenue_loss(item),
+                "correlation": correlate_root_cause(item, df, release_hint=release_hint),
+                "seasonality": seasonality,
+                "baseline_meta": baseline_meta,
+            },
         }
         enriched.append(alert_obj)
 
+    group_related_alerts(enriched)
     enriched.sort(key=lambda a: a["daily_loss_inr"], reverse=True)
     for idx, alert in enumerate(enriched, start=1):
         alert["rank"] = idx

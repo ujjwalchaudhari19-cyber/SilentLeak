@@ -87,6 +87,21 @@ def compute_same_weekday_baseline(
     median_sr = float(np.median(valid_rates))
     median_rev = float(np.median(valid_revs))
 
+    # Adaptive dispersion (MAD scaled to sigma) and EWMA over chronological rates.
+    ordered_rates = list(reversed(valid_rates))
+    mad = float(np.median([abs(r - median_sr) for r in ordered_rates]))
+    dispersion_sr = round(mad * 1.4826, 4)
+
+    alpha_ewma = 0.4
+    ewma_sr = ordered_rates[0]
+    for rate in ordered_rates[1:]:
+        ewma_sr = alpha_ewma * rate + (1.0 - alpha_ewma) * ewma_sr
+
+    # Adaptive bounds learned per slice (floor of 1.5pp for noise resilience).
+    band = max(0.015, 2.0 * dispersion_sr)
+    adaptive_lower_sr = max(0.0, round(median_sr - band, 4))
+    adaptive_upper_sr = min(1.0, round(median_sr + band, 4))
+
     return {
         "target_date": target_date,
         "valid_comparison_days": len(valid_rates),
@@ -99,4 +114,9 @@ def compute_same_weekday_baseline(
         "baseline_revenue_inr": median_rev,
         "actual_revenue_inr": t_actual_rev,
         "weekly_revs": weekly_revs,
+        "dispersion_sr": dispersion_sr,
+        "ewma_sr": round(float(ewma_sr), 4),
+        "adaptive_lower_sr": adaptive_lower_sr,
+        "adaptive_upper_sr": adaptive_upper_sr,
+        "baseline_method": "same_weekday_median",
     }
