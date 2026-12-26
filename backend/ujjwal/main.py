@@ -21,7 +21,9 @@ from .scan_service import load_engine
 from .schemas import ErrorResponse
 
 if os.getenv("SILENTLEAK_ENV") != "production":
-    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+    _here = Path(__file__).resolve()
+    load_dotenv(_here.parents[2] / ".env", override=False)
+    load_dotenv(_here.parent / ".env", override=False)
 
 
 def initialize_firebase(folder, production):
