@@ -1,0 +1,138 @@
+import React, { useRef, useState } from 'react';
+import { Download, Upload } from 'lucide-react';
+
+const REQUIRED_COLUMNS = [
+  'date',
+  'payment_method',
+  'device',
+  'state',
+  'app_version',
+  'attempts',
+  'successes',
+  'attempted_amount_inr',
+];
+
+function downloadCsvTemplate() {
+  const header = `${REQUIRED_COLUMNS.join(',')}\n`;
+  const blob = new Blob([header], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', 'silentleak_template.csv');
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export default function UploadPanel({ onFileSelected, onTrySample, startError }) {
+  const inputRef = useRef(null);
+  const [dragActive, setDragActive] = useState(false);
+
+  function handleChosen(files) {
+    if (files && files[0]) {
+      onFileSelected(files[0]);
+    }
+  }
+
+  return (
+    <main className="start-wrap">
+      <div className="start-container">
+        <h1 className="start-headline">Find the payment failures your sales totals hide.</h1>
+
+        {startError ? (
+          <div className="banner banner--error" role="alert" style={{ marginBottom: '16px' }}>
+            <div>
+              <strong>{startError.title}:</strong> {startError.message}
+            </div>
+            {startError.offerSample ? (
+              <button type="button" className="btn btn--primary btn--subtle" onClick={onTrySample}>
+                Try sample data
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <section
+          className={`drop-card ${dragActive ? 'drop-card--active' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragActive(false);
+            handleChosen(e.dataTransfer.files);
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="file-input-hidden"
+            onChange={(e) => handleChosen(e.target.files)}
+          />
+          <div className="drop-icon" aria-hidden="true">
+            <Upload size={22} />
+          </div>
+          <p className="drop-title">Drop your payments CSV here</p>
+          <p className="drop-privacy">
+            Upload grouped totals only. No customer details or order IDs.
+          </p>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => inputRef.current?.click()}
+          >
+            Choose file
+          </button>
+          <div className="sample-row">
+            <button type="button" className="btn-link" onClick={onTrySample}>
+              Try sample data
+            </button>
+          </div>
+        </section>
+
+        <section className="start-info-card">
+          <div className="cols-head">
+            <span className="cols-title">Required CSV columns (8)</span>
+            <button type="button" className="btn-link-inline" onClick={downloadCsvTemplate}>
+              <Download size={14} aria-hidden="true" />
+              <span>Download CSV template</span>
+            </button>
+          </div>
+
+          <div className="cols-list">
+            {REQUIRED_COLUMNS.map((col) => (
+              <span key={col} className="col-chip">
+                {col}
+              </span>
+            ))}
+          </div>
+
+          <div className="steps-row">
+            <div>
+              <p className="step-title">1. Upload</p>
+              <p className="step-desc">
+                Drop your daily grouped CSV. Personal columns are rejected.
+              </p>
+            </div>
+            <div>
+              <p className="step-title">2. Scan</p>
+              <p className="step-desc">
+                Compares each slice against its 4-week same-weekday median.
+              </p>
+            </div>
+            <div>
+              <p className="step-title">3. Review</p>
+              <p className="step-desc">
+                Isolates the root cause, estimates daily loss, and drafts a ticket.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
