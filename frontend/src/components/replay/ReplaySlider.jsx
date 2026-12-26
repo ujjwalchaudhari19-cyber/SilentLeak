@@ -63,20 +63,20 @@ export default function ReplaySlider({ alertId, replayData }) {
               }`}
             >
               {currentFrame.is_projected
-                ? 'Projected (assumed fixed on Day 3)'
-                : 'Observed confirmation window'}
+                ? 'Projected savings (if fixed on Day 3)'
+                : 'First 3 days (problem spotted)'}
             </span>
           </span>
           <span>
-            Cumulative loss without fix:{' '}
+            Money lost if left unfixed:{' '}
             <strong className="loss-text">{formatInr(currentFrame.cumulative_loss_inr)}</strong>
           </span>
           <span>
-            Saved by Day {silentDay} catch:{' '}
+            Money saved by catching it on Day {silentDay}:{' '}
             <strong className="action-text">{formatInr(currentFrame.saved_inr)}</strong>
           </span>
           <span>
-            Lead time: <strong>{daysEarlier} days earlier</strong>
+            Caught <strong>{daysEarlier} days earlier</strong>
           </span>
         </div>
 
@@ -100,9 +100,9 @@ export default function ReplaySlider({ alertId, replayData }) {
       </div>
 
       <div className="replay-markers">
-        <span className="action-text">Day {silentDay}: SilentLeak catches &amp; stops leak</span>
+        <span className="action-text">Day {silentDay}: SilentLeak spots &amp; stops the leak</span>
         <span className="chart-caption-muted">
-          Day {basicDay}: Basic storewide alert ({replayData.saved_pct}% damage prevented at Day {basicDay})
+          Day {basicDay}: When a normal total-sales alert would finally notice ({replayData.saved_pct}% loss prevented)
         </span>
       </div>
 

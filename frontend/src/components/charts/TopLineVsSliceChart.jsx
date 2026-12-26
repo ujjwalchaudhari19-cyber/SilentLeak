@@ -58,10 +58,10 @@ export default function TopLineVsSliceChart({
     <div className="dual-chart">
       <div className="chart-subblock">
         <div className="chart-caption">
-          <span>Storewide daily sales</span>
+          <span>Total store sales (stayed inside your normal range)</span>
           {typeof normalMin === 'number' && typeof normalMax === 'number' ? (
             <span className="chart-caption-muted">
-              Normal band: {formatLakhs(normalMin)}–{formatLakhs(normalMax)}
+              Normal range: {formatLakhs(normalMin)}–{formatLakhs(normalMax)}
             </span>
           ) : null}
         </div>
@@ -75,7 +75,7 @@ export default function TopLineVsSliceChart({
               <CartesianGrid stroke="#EAECEF" vertical={false} />
               <XAxis dataKey="label" hide />
               <YAxis
-                domain={[900000, 1080000]}
+                domain={[(dataMin) => Math.floor(dataMin * 0.94), (dataMax) => Math.ceil(dataMax * 1.04)]}
                 tickFormatter={formatLakhs}
                 tick={{ fontSize: 11, fill: '#64748B' }}
                 axisLine={false}
@@ -123,10 +123,10 @@ export default function TopLineVsSliceChart({
 
       <div className="chart-subblock">
         <div className="chart-caption">
-          <span>Slice payment success rate (percentage points)</span>
+          <span>How often payments succeeded for this group (percentage points)</span>
           {trigger ? (
             <span className="chart-caption-muted">
-              {trigger} marked on {releaseLabel}
+              {trigger} started on {releaseLabel}
             </span>
           ) : null}
         </div>
@@ -145,7 +145,7 @@ export default function TopLineVsSliceChart({
                 tickLine={false}
               />
               <YAxis
-                domain={[35, 100]}
+                domain={[0, 100]}
                 tickFormatter={(v) => `${v}%`}
                 tick={{ fontSize: 11, fill: '#64748B' }}
                 axisLine={false}

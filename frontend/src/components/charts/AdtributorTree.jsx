@@ -36,10 +36,10 @@ export default function AdtributorTree({ tree }) {
                   </span>
                   {isRoot ? (
                     <span className="adtributor-tag adtributor-tag--root">
-                      Explains {Number(node.explains_pct).toFixed(0)}% of the drop
+                      Main problem · Explains {Number(node.explains_pct).toFixed(0)}% of drop
                     </span>
                   ) : (
-                    <span className="adtributor-tag">Suppressed</span>
+                    <span className="adtributor-tag">Not the main issue</span>
                   )}
                 </div>
               </button>
@@ -49,8 +49,8 @@ export default function AdtributorTree({ tree }) {
                   style={{ paddingLeft: `${12 + idx * 14}px` }}
                 >
                   {isRoot
-                    ? `Root-cause slice: explains ${Number(node.explains_pct).toFixed(1)}% of parent loss (≥ 80% threshold).`
-                    : 'Suppressed because a narrower child slice explains at least 80% of this group’s loss.'}
+                    ? `This specific group explains ${Number(node.explains_pct).toFixed(1)}% of the drop in the bigger group above.`
+                    : 'This bigger group only looked down because of the smaller group below it.'}
                 </div>
               ) : null}
             </div>
@@ -58,7 +58,7 @@ export default function AdtributorTree({ tree }) {
         })}
       </div>
       <p className="adtributor-rule-note">
-        Reports the smaller group when it explains at least 80% of the parent&apos;s loss.
+        We pinpoint the smaller group whenever it causes at least 80% of the bigger group&apos;s loss.
       </p>
     </div>
   );

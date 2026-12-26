@@ -388,7 +388,7 @@ export default function App() {
                     <span className="loss-text">{formatInr(selectedAlert.daily_loss_inr)}</span> a day
                   </h1>
                   <p className="incident-subline">
-                    Success fell from {formatRatePct(selectedAlert.success_rate_before)} to{' '}
+                    Payments dropped from {formatRatePct(selectedAlert.success_rate_before)} success to{' '}
                     {formatRatePct(selectedAlert.success_rate_after)}
                     {selectedAlert.trigger
                       ? ` ${formatTriggerPhrase(selectedAlert.trigger)}`
@@ -406,17 +406,17 @@ export default function App() {
                   </span>
                 </div>
                 <div className="ledger-cell">
-                  <span className="cell-label">Dates</span>
+                  <span className="cell-label">When it happened</span>
                   <span className="cell-val">{formatDateRange(selectedAlert.leak_dates)}</span>
                 </div>
                 <div className="ledger-cell">
-                  <span className="cell-label">Drop</span>
+                  <span className="cell-label">How big the drop is</span>
                   <span className="cell-val">
-                    {selectedAlert.drop_pts.toFixed(1)} percentage points ({selectedAlert.drop_pct.toFixed(1)}% relative)
+                    {selectedAlert.drop_pts.toFixed(1)} percentage points ({selectedAlert.drop_pct.toFixed(1)}% relative change)
                   </span>
                 </div>
                 <div className="ledger-cell">
-                  <span className="cell-label">Volume</span>
+                  <span className="cell-label">Daily payment attempts</span>
                   <span className="cell-val">{selectedAlert.attempts} attempts/day</span>
                 </div>
               </div>
@@ -432,20 +432,20 @@ export default function App() {
 
               <div className="split-band">
                 <div className="split-col">
-                  <h2 className="band-title">4-week baseline</h2>
+                  <h2 className="band-title">Compared to your last 4 weeks</h2>
                   <BaselineBarChart
                     baselineSeries={selectedAlert.baseline_series}
                     dailyLossInr={selectedAlert.daily_loss_inr}
                   />
                 </div>
                 <div className="split-col">
-                  <h2 className="band-title">Root cause</h2>
+                  <h2 className="band-title">Where the problem actually is</h2>
                   <AdtributorTree tree={selectedAlert.adtributor_tree} />
                 </div>
               </div>
 
               <div className="sheet-band">
-                <h2 className="band-title">Day 1–21 replay</h2>
+                <h2 className="band-title">How much money catching this on Day 3 saves</h2>
                 <ReplaySlider
                   alertId={selectedAlert.alert_id}
                   replayData={replayData}

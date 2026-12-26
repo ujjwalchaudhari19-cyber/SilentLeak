@@ -93,7 +93,7 @@ export default function TicketPreview({ ticket, isLoading, isSample }) {
       <div className="ticket-header">
         <div>
           <h2 className="band-title" style={{ marginBottom: '4px' }}>
-            Bug ticket
+            Message for your tech / payment team
           </h2>
           {ticket ? (
             <div className="ticket-meta">

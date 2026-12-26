@@ -34,10 +34,10 @@ export default function BaselineBarChart({ baselineSeries, dailyLossInr }) {
     <div>
       <div className="chart-caption">
         <span>
-          Median: ₹{(Number(baselineSeries.median || 0) / 1000).toFixed(1)}k
+          Usual sales for this weekday: ₹{(Number(baselineSeries.median || 0) / 1000).toFixed(1)}k
         </span>
         <span className="chart-caption-muted">
-          Actual: ₹{(Number(baselineSeries.actual || 0) / 1000).toFixed(1)}k · Loss:{' '}
+          You made: ₹{(Number(baselineSeries.actual || 0) / 1000).toFixed(1)}k · Lost:{' '}
           <strong className="loss-text">₹{(lossGap / 1000).toFixed(1)}k</strong>
         </span>
       </div>

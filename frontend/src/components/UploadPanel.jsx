@@ -115,19 +115,19 @@ export default function UploadPanel({ onFileSelected, onTrySample, startError })
             <div>
               <p className="step-title">1. Upload</p>
               <p className="step-desc">
-                Drop your daily grouped CSV. Personal columns are rejected.
+                Drop your daily sales summary file. We never ask for customer names or order IDs.
               </p>
             </div>
             <div>
               <p className="step-title">2. Scan</p>
               <p className="step-desc">
-                Compares each slice against its 4-week same-weekday median.
+                We compare each payment group against its normal sales over the last 4 weeks.
               </p>
             </div>
             <div>
               <p className="step-title">3. Review</p>
               <p className="step-desc">
-                Isolates the root cause, estimates daily loss, and drafts a ticket.
+                See where payments are failing, daily money lost, and a ready message for your tech team.
               </p>
             </div>
           </div>

@@ -27,6 +27,7 @@ export default function FeedbackBar({
 
   return (
     <div className="feedback-bar">
+      <span className="chart-caption-muted">Was this a real payment problem?</span>
       <div className="feedback-actions">
         <button
           type="button"
