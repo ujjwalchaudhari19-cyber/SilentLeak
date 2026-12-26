@@ -9,11 +9,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from dotenv import load_dotenv
 
 from . import db
 from .auth import load_secret
 from .routes import alerts, auth, feedback, privacy, scan, tickets
 from .schemas import ErrorResponse
+
+load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 
 
 class ApiCORS(CORSMiddleware):
