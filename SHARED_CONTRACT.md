@@ -334,3 +334,19 @@ All `4xx` and `5xx` responses use this exact JSON envelope:
 | **Severity rules** | Exact thresholds/criteria mapping alert metrics to `P1` / `P2` / `P3` | **OPEN** | **Shreeyash Kulkarni** |
 | **Loss-range formula** | Exact formula deriving `est_loss_min_inr` and `est_loss_max_inr` (e.g., `₹1.0L–₹1.4L` around `3 × ₹40k = ₹1.2L`) | **OPEN** | **Shreeyash Kulkarni** |
 | **Reranker label threshold** | Minimum count of `real_leak` and `false_alarm` labels required before switching from rupee-loss ranking to `scikit-learn` | **OPEN** | **Ujjwal Chaudhari** |
+
+## Additive incident API v1.1
+
+Existing v1 endpoints and response bodies remain supported. The following calls require the same bearer token and enforce owner isolation.
+
+| Method | Path | Semantics |
+| --- | --- | --- |
+| POST | /api/validate | Same multipart form as scan. Returns temporary coverage counts, duplicate buckets, date bounds, low-volume count and date continuity. Invalid data returns 422. Does not change the feed. |
+| POST | /api/scan/database | Authenticated JSON database connection fields and a date range. Server requires an exact host allowlist, TLS, and a read-only fixed aggregate query. Credentials are never stored or returned. The resulting eight-column aggregates use the standard scan pipeline. |
+| GET | /api/incidents | List of {alert, current, progress} in reverse window order. |
+| POST | /api/incidents | JSON {alert_id, start, action, fixed_on?}. Actions are investigate, monitor, reopen. Monitor requires a confirmed incident and deployment date at or after the final incident day. Invalid transition returns 409. |
+| GET | /api/incidents/{start}/{alert_id}/replay | Owner-scoped replay for an individual incident window. |
+| POST | /api/feedback?start=YYYY-MM-DD | Optional window selector for archived feedback. Returns the latest feed as before. |
+| POST | /api/demo/{scenario} | Guest-only synthetic aggregate source. Accepted scenarios are release, healthy, method, regional, multiple, low_volume, gradual, promotion, duplicate, recovery, recurrence, invalid. |
+
+The alerts table stores derived history per owner, alert ID and start date. No CSVs, connection credentials or extra tables are retained. Latest feed replacement does not discard historical summaries. Each record has a stage (detected, investigating, confirmed, monitoring, resolved or false_alarm) and may have fixed_on, checked_on, rate and recovery. Dates use YYYY-MM-DD. Recovery compares three consecutive post-fix days with at least 30 attempts per day against the original success rate. Each day must be within two percentage points of baseline or higher. Partial, degraded, insufficient and regressed outcomes need review. These are demo thresholds. The initial release hint is correlation only. Do not sum overlapping windows.

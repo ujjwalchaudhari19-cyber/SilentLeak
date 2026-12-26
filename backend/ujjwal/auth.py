@@ -1,4 +1,7 @@
 import hmac
+import json
+import os
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -8,6 +11,8 @@ import jwt
 from argon2 import PasswordHasher
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from firebase_admin import auth as firebase_auth
+from firebase_admin import exceptions as firebase_errors
 from pydantic import EmailStr, Field, SecretStr
 
 from .errors import problem
@@ -59,22 +64,88 @@ def issue(request, subject, email=None):
     return Token(access_token=token, mode="user" if email else "guest", email=email)
 
 
-def current_owner(
+def identity(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> str:
-    if credentials:
-        try:
+    unauthorized = problem(401, "UNAUTHORIZED", "Sign in or start a guest session.")
+    if not credentials:
+        raise unauthorized
+    token = credentials.credentials
+    state = request.app.state
+    try:
+        algorithm = jwt.get_unverified_header(token).get("alg")
+        if algorithm == "HS256":
             claims = jwt.decode(
-                credentials.credentials,
-                request.app.state.secret,
+                token,
+                state.secret,
                 algorithms=["HS256"],
                 options={"require": ["sub", "iat", "exp"]},
             )
-            return claims["sub"]
-        except jwt.InvalidTokenError:
-            pass
-    raise problem(401, "UNAUTHORIZED", "Sign in or start a guest session.")
+            subject = claims["sub"]
+            if state.production and not subject.startswith("guest_"):
+                raise unauthorized
+            return subject
+    except jwt.InvalidTokenError:
+        raise unauthorized from None
+    if algorithm != "RS256" or state.firebase_app is None:
+        raise unauthorized
+    try:
+        claims = firebase_auth.verify_id_token(
+            token, app=state.firebase_app, check_revoked=True
+        )
+    except (
+        firebase_auth.InvalidIdTokenError,
+        firebase_auth.UserDisabledError,
+        firebase_auth.UserNotFoundError,
+        ValueError,
+    ):
+        raise unauthorized from None
+    except firebase_errors.FirebaseError:
+        raise problem(
+            503, "AUTH_UNAVAILABLE", "Sign-in verification is temporarily unavailable."
+        ) from None
+    identity_key = ("firebase:" + claims["uid"]).encode()
+    return "user_" + hmac.digest(state.secret, identity_key, "sha256")[:16].hex()
+
+
+Principal = Annotated[str, Depends(identity)]
+
+
+def memberships(subject):
+    """Grants are keyed by registered random account IDs, never by submitted email."""
+    if not subject.startswith("user_"):
+        return []
+    try:
+        config = json.loads(os.getenv("SILENTLEAK_TEAMS", "{}"))
+        grants = []
+        for account, group in config.items():
+            if not re.fullmatch(r"user_[0-9a-f]{32}", account):
+                raise ValueError
+            role = group["members"].get(subject)
+            if role in ("viewer", "analyst") and account != subject:
+                grants.append({"id": account, "name": group["name"], "role": role})
+        return grants
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise problem(
+            503, "TEAM_CONFIG", "Workspace configuration is invalid."
+        ) from None
+
+
+def current_owner(request: Request, subject: Principal) -> str:
+    target = request.headers.get("X-Workspace")
+    if not target or target == subject:
+        return subject
+    grant = next((g for g in memberships(subject) if g["id"] == target), None)
+    if grant:
+        allowed = {"/api/ask"}
+        if grant["role"] == "analyst":
+            allowed.update({"/api/feedback", "/api/incidents", "/api/tickets/draft"})
+        if request.method == "GET" or request.url.path in allowed:
+            return target
+    raise problem(
+        403, "WORKSPACE_DENIED", "Your role does not allow this workspace action."
+    )
 
 
 Owner = Annotated[str, Depends(current_owner)]

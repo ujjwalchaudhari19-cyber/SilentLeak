@@ -3,20 +3,44 @@ import sqlite3
 from contextlib import asynccontextmanager
 from importlib.util import find_spec
 from pathlib import Path
+from uuid import uuid4
 
+import firebase_admin
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from firebase_admin import credentials
 from starlette.exceptions import HTTPException
-from dotenv import load_dotenv
 
-from . import db
-from .auth import load_secret
+from . import db, delivery, demo, incidents, insights
+from .auth import load_secret, memberships
 from .routes import alerts, auth, feedback, privacy, scan, tickets
+from .scan_service import load_engine
 from .schemas import ErrorResponse
 
-load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+if os.getenv("SILENTLEAK_ENV") != "production":
+    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+
+
+def initialize_firebase(folder, production):
+    key = Path(
+        os.getenv(
+            "SILENTLEAK_FIREBASE_CREDENTIALS", folder / "firebase-service-account.json"
+        )
+    )
+    if not key.is_file():
+        if production or os.getenv("SILENTLEAK_FIREBASE_CREDENTIALS"):
+            raise RuntimeError("Firebase Admin credentials are missing.")
+        return None
+    project = os.getenv("FIREBASE_PROJECT_ID", "silentleak")
+    credential = credentials.Certificate(str(key))
+    if credential.project_id != project:
+        raise RuntimeError("Firebase project mismatch.")
+    return firebase_admin.initialize_app(
+        credential, {"projectId": project}, name=uuid4().hex
+    )
 
 
 class ApiCORS(CORSMiddleware):
@@ -42,21 +66,39 @@ class ApiCORS(CORSMiddleware):
 
 
 def create_app(data_dir: Path | None = None, engine=None) -> FastAPI:
-    folder = data_dir or Path(__file__).resolve().parent / ".local"
+    production = os.getenv("SILENTLEAK_ENV") == "production"
+    folder = data_dir or Path(
+        os.getenv("SILENTLEAK_DATA_DIR", Path(__file__).resolve().parent / ".local")
+    )
 
     @asynccontextmanager
     async def lifespan(app):
         folder.mkdir(parents=True, exist_ok=True)
-        app.state.secret = load_secret(folder / "secret.key")
-        app.state.db_path = folder / "silentleak.db"
-        db.initialize(app.state.db_path)
-        yield
+        if (folder / "silentleak.db").exists() and not (folder / "secret.key").exists():
+            raise RuntimeError("Restore the secret.key paired with this database.")
+        if production:
+            if os.getenv("FIREBASE_AUTH_EMULATOR_HOST"):
+                raise RuntimeError("Production requires live Firebase Authentication.")
+            memberships("user_" + "0" * 32)
+            app.state.engine = engine or load_engine(app.state.engine_module)
+        firebase_app = initialize_firebase(folder, production)
+        app.state.firebase_app = firebase_app
+        try:
+            app.state.secret = load_secret(folder / "secret.key")
+            app.state.db_path = folder / "silentleak.db"
+            db.initialize(app.state.db_path)
+            yield
+        finally:
+            if firebase_app:
+                firebase_admin.delete_app(firebase_app)
 
     app = FastAPI(
         title="SilentLeak",
+        openapi_url=None if production else "/openapi.json",
         lifespan=lifespan,
         responses={"4XX": {"model": ErrorResponse}, "5XX": {"model": ErrorResponse}},
     )
+    app.state.production = production
     app.state.engine = engine
     app.state.engine_module = os.getenv("SILENTLEAK_ENGINE") or (
         "backend.shreeyash.engine"
@@ -65,13 +107,14 @@ def create_app(data_dir: Path | None = None, engine=None) -> FastAPI:
     )
     app.state.min_labels = max(1, int(os.getenv("SILENTLEAK_MIN_LABELS", "5")))
     origins = os.getenv(
-        "SILENTLEAK_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        "SILENTLEAK_ORIGINS",
+        "" if production else "http://localhost:5173,http://127.0.0.1:5173",
     )
     app.add_middleware(
         ApiCORS,
-        allow_origins=[o.strip() for o in origins.split(",")],
+        allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
         allow_methods=["GET", "POST"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-Workspace"],
     )
 
     @app.exception_handler(HTTPException)
@@ -125,7 +168,18 @@ def create_app(data_dir: Path | None = None, engine=None) -> FastAPI:
             status_code=500,
         )
 
-    for module in (auth, privacy, scan, alerts, feedback, tickets):
+    for module in (
+        auth,
+        privacy,
+        scan,
+        alerts,
+        feedback,
+        tickets,
+        incidents,
+        demo,
+        insights,
+        delivery,
+    ):
         app.include_router(module.router, prefix="/api")
     return app
 

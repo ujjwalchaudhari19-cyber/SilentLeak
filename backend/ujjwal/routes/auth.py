@@ -13,6 +13,10 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 
 @router.post("/register", status_code=201)
 def register(data: Credentials, request: Request, conn: Database) -> Token:
+    if request.app.state.production:
+        raise problem(
+            403, "FIREBASE_REQUIRED", "Register through Firebase Authentication."
+        )
     uid = "user_" + uuid4().hex
     hashed = passwords.hash(data.password.get_secret_value())
     try:
@@ -28,6 +32,10 @@ def register(data: Credentials, request: Request, conn: Database) -> Token:
 
 @router.post("/login")
 def login(data: Credentials, request: Request, conn: Database) -> Token:
+    if request.app.state.production:
+        raise problem(
+            403, "FIREBASE_REQUIRED", "Sign in through Firebase Authentication."
+        )
     user = conn.execute(
         "SELECT id,password_hash FROM users WHERE login_digest=?",
         (digest(request, data.email),),
