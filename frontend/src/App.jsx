@@ -328,7 +328,7 @@ export default function App({route, finishEntry}) {
   const links = [['Overview',LayoutDashboard],['Incidents',Bell],['Regions',Activity],['Replay',History]]
   if (!session && !['dashboard','upload','login'].includes(route)) return null
   return <div className={dense ? 'workspace dense' : 'workspace'}>
-    <Header session={session} verified={verified} onLogin={() => {setAuthError(''); show('account')}} onSignOut={signOut} busy={!!busy || !!original} workspaces={workspaces} workspace={workspace} onWorkspace={switchWorkspace}/>
+    <Header session={session} verified={verified} onLogin={() => {setAuthError(''); show('account')}} onSignOut={signOut} busy={!!busy || !!original} workspaces={workspaces} workspace={workspace} onWorkspace={switchWorkspace} onBrand={() => navigate('Overview')}/>
     <div className={collapsed ? 'shell folded' : 'shell'}>
     <nav className="rail" aria-label="Workspace">
       <button className="fold" aria-label="Toggle sidebar" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><PanelLeft/><span>Collapse</span></button>

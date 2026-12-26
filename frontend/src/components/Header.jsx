@@ -37,9 +37,9 @@ function AccountMenu({session, onSignOut, busy}) {
   </div>
 }
 
-export default function Header({session, verified, onLogin, onSignOut, busy, workspaces=[], workspace="", onWorkspace=()=>{}}) {
+export default function Header({session, verified, onLogin, onSignOut, busy, workspaces=[], workspace="", onWorkspace=()=>{}, onBrand}) {
   return <header><div className="wrap nav">
-    <Brand/>
+    <Brand href="#dashboard" onClick={onBrand ? e => { e.preventDefault(); onBrand() } : undefined}/>
     {workspaces.length>1 && <QuickSelect label="Workspace" disabled={busy} value={workspace} onChange={onWorkspace}
       options={workspaces.map(w=>({value:w.id,label:w.name+' · '+w.role}))}/>}
     <div className="privacy">{verified ? <ShieldCheck/> : <ShieldQuestion/>}{verified ? 'Zero raw data retained' : verified === null ? 'Privacy check pending' : 'Privacy status unverified'}</div>
