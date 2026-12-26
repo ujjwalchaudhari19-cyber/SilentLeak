@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from backend.shreeyash.engine import build_replay_frames, run_scan, validate_and_load
+from backend.shreeyash.engine.baseline import compute_same_weekday_baseline
 from backend.shreeyash.engine.benchmark import generate_demo_dataframe, run_benchmark
 from backend.shreeyash.engine.ingestion import derive_releases
 
@@ -108,3 +109,45 @@ def test_benchmark_50_datasets() -> None:
     assert results["slow_sunday_decoys_ignored"] == 25
     assert results["eligible_leaks_detected"] >= 18
     assert results["unrelated_alerts_per_dataset"] <= 0.5
+
+
+def test_promo_date_excluded_and_replaced_by_earlier_sunday() -> None:
+    sundays = [
+        ("2026-11-15", 200, 176, 180000.0),  # Wk -5 (valid replacement)
+        ("2026-11-22", 200, 176, 180000.0),  # Wk -4
+        ("2026-11-29", 200, 176, 180000.0),  # Wk -3
+        ("2026-12-06", 320, 282, 288000.0),  # Wk -2 (promo spike)
+        ("2026-12-13", 200, 176, 180000.0),  # Wk -1
+        ("2026-12-20", 160, 83, 144000.0),   # Target Sunday
+    ]
+    daily_slice = pd.DataFrame(
+        [
+            {
+                "date": d,
+                "attempts": att,
+                "successes": succ,
+                "attempted_amount_inr": amt,
+            }
+            for d, att, succ, amt in sundays
+        ]
+    ).set_index("date")
+
+    bl = compute_same_weekday_baseline(
+        daily_slice,
+        target_date="2026-12-20",
+        excluded_dates={"2026-12-06"},
+    )
+    assert bl is not None
+    assert "2026-12-06" not in bl["comparison_dates"]
+    assert bl["comparison_dates"] == [
+        "2026-11-15",
+        "2026-11-22",
+        "2026-11-29",
+        "2026-12-13",
+    ]
+    assert bl["weekly_revs"] == {
+        "wk_minus_4": 158400,
+        "wk_minus_3": 158400,
+        "wk_minus_2": 158400,
+        "wk_minus_1": 158400,
+    }

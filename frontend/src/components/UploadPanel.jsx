@@ -25,13 +25,21 @@ function downloadCsvTemplate() {
   URL.revokeObjectURL(url);
 }
 
+function parsePromoDates(raw) {
+  return String(raw || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export default function UploadPanel({ onFileSelected, onTrySample, startError }) {
   const inputRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
+  const [promoInput, setPromoInput] = useState('');
 
   function handleChosen(files) {
     if (files && files[0]) {
-      onFileSelected(files[0]);
+      onFileSelected(files[0], parsePromoDates(promoInput));
     }
   }
 
@@ -87,8 +95,22 @@ export default function UploadPanel({ onFileSelected, onTrySample, startError })
           >
             Choose file
           </button>
+          <div className="promo-input-wrap" style={{ marginTop: '14px', maxWidth: '360px', marginInline: 'auto', textAlign: 'left' }}>
+            <label className="field-label" htmlFor="start-promo-dates">
+              Promotion / sale dates to ignore (optional, YYYY-MM-DD)
+            </label>
+            <input
+              id="start-promo-dates"
+              className="input"
+              type="text"
+              style={{ width: '100%', marginTop: '4px' }}
+              placeholder="2026-12-06"
+              value={promoInput}
+              onChange={(e) => setPromoInput(e.target.value)}
+            />
+          </div>
           <div className="sample-row">
-            <button type="button" className="btn-link" onClick={onTrySample}>
+            <button type="button" className="btn-link" onClick={() => onTrySample(parsePromoDates(promoInput))}>
               Try sample data
             </button>
           </div>

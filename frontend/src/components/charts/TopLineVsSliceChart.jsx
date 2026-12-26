@@ -42,6 +42,20 @@ export default function TopLineVsSliceChart({
   const normalMin = storewideSeries[0]?.normal_min_inr;
   const normalMax = storewideSeries[0]?.normal_max_inr;
 
+  const outOfRangeDates = storewideSeries
+    .filter((d) => {
+      const min = typeof d.normal_min_inr === 'number' ? d.normal_min_inr : normalMin;
+      const max = typeof d.normal_max_inr === 'number' ? d.normal_max_inr : normalMax;
+      if (typeof min !== 'number' || typeof max !== 'number') return false;
+      return d.sales_inr < min || d.sales_inr > max;
+    })
+    .map((d) => shortDate(d.date));
+
+  const storeHeading =
+    outOfRangeDates.length > 0
+      ? `Total store sales (outside normal range on ${outOfRangeDates.join(', ')})`
+      : 'Total store sales (stayed inside your normal range)';
+
   const storeData = storewideSeries.map((d) => ({
     ...d,
     label: shortDate(d.date),
@@ -58,7 +72,7 @@ export default function TopLineVsSliceChart({
     <div className="dual-chart">
       <div className="chart-subblock">
         <div className="chart-caption">
-          <span>Total store sales (stayed inside your normal range)</span>
+          <span>{storeHeading}</span>
           {typeof normalMin === 'number' && typeof normalMax === 'number' ? (
             <span className="chart-caption-muted">
               Normal range: {formatLakhs(normalMin)}–{formatLakhs(normalMax)}
@@ -108,7 +122,7 @@ export default function TopLineVsSliceChart({
                 contentStyle={{ fontSize: 12, borderRadius: 4, borderColor: '#DCDFD8' }}
               />
               <Line
-                type="monotone"
+                type="linear"
                 dataKey="sales_inr"
                 stroke="#141B34"
                 strokeWidth={2}
@@ -123,7 +137,7 @@ export default function TopLineVsSliceChart({
 
       <div className="chart-subblock">
         <div className="chart-caption">
-          <span>How often payments succeeded for this group (percentage points)</span>
+          <span>Payment success rate (%)</span>
           {trigger ? (
             <span className="chart-caption-muted">
               {trigger} started on {releaseLabel}
@@ -163,7 +177,7 @@ export default function TopLineVsSliceChart({
                 contentStyle={{ fontSize: 12, borderRadius: 4, borderColor: '#DCDFD8' }}
               />
               <Line
-                type="monotone"
+                type="linear"
                 dataKey="success_rate"
                 stroke="#C62828"
                 strokeWidth={2.5}

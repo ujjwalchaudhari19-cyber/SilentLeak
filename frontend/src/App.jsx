@@ -3,6 +3,7 @@ import {
   IS_MOCK_MODE,
   draftTicket,
   enterGuestSession,
+  getAlerts,
   getPrivacyStatus,
   getReplay,
   loadDemoDataset,
@@ -109,6 +110,7 @@ export default function App() {
 
   const [alerts, setAlerts] = useState([]);
   const [selectedAlertId, setSelectedAlertId] = useState(null);
+  const [excludedDates, setExcludedDates] = useState([]);
   const [replayData, setReplayData] = useState(null);
   const [ticket, setTicket] = useState(null);
   const [ticketLoading, setTicketLoading] = useState(false);
@@ -176,7 +178,7 @@ export default function App() {
     }
   }, [step, selectedAlert?.alert_id, loadAlertDetails]);
 
-  async function handleFileSelected(file) {
+  async function handleFileSelected(file, promoDates = []) {
     setStartError(null);
     setReportError(null);
 
@@ -206,7 +208,7 @@ export default function App() {
     setStep('analysing');
 
     try {
-      const res = await scanCsvFile(file, []);
+      const res = await scanCsvFile(file, promoDates);
       const list = res?.alerts || [];
       setIsSampleData(false);
       setAlerts(list);
@@ -220,14 +222,14 @@ export default function App() {
     }
   }
 
-  async function handleTrySample() {
+  async function handleTrySample(promoDates = []) {
     setStartError(null);
     setReportError(null);
     setAnalysingFile({ name: 'Sample payment dataset', size: '32 days' });
     setStep('analysing');
 
     try {
-      const res = await loadDemoDataset([]);
+      const res = await loadDemoDataset(promoDates);
       const list = res?.alerts || [];
       setIsSampleData(true);
       setAlerts(list);
@@ -259,6 +261,7 @@ export default function App() {
     try {
       const res = await submitFeedback(alertId, verdict);
       setAlerts(res?.alerts || []);
+      setExcludedDates(res?.excluded_dates || []);
     } catch (err) {
       setReportError({
         title: 'Feedback failed',
@@ -270,12 +273,47 @@ export default function App() {
   }
 
   async function handleSelectGuest() {
+    setStartError(null);
+    setReportError(null);
     try {
       await enterGuestSession();
       setAuthMode('guest');
       setUserEmail('');
+      setAlerts([]);
+      setSelectedAlertId(null);
+      setExcludedDates([]);
+      setReplayData(null);
+      setTicket(null);
+      setIsSampleData(false);
+      setStep('start');
     } catch {
       // Ignore
+    }
+  }
+
+  async function handleViewPastActivities() {
+    setStartError(null);
+    setReportError(null);
+    try {
+      const res = await getAlerts();
+      const list = res?.alerts || [];
+      setAlerts(list);
+      setExcludedDates(res?.excluded_dates || []);
+      setSelectedAlertId(list[0]?.alert_id || null);
+      setIsSampleData(false);
+      if (list.length === 0) {
+        setStartError({
+          title: 'No past activities yet',
+          message: 'You have no saved scans on this account yet. Upload a CSV or try sample data below.',
+        });
+        return;
+      }
+      setStep('report');
+    } catch (err) {
+      setStartError({
+        title: 'Could not load past activities',
+        message: err?.message || 'Failed to fetch saved alerts.',
+      });
     }
   }
 
@@ -283,12 +321,24 @@ export default function App() {
     const res = await loginUser(email, password);
     setAuthMode('user');
     setUserEmail(res?.email || email);
+    const alertsRes = await getAlerts();
+    const list = alertsRes?.alerts || [];
+    setAlerts(list);
+    setExcludedDates(alertsRes?.excluded_dates || []);
+    setSelectedAlertId(list[0]?.alert_id || null);
+    setIsSampleData(false);
+    if (list.length > 0) {
+      setStep('report');
+    }
   }
 
   async function handleRegister(email, password) {
     const res = await registerUser(email, password);
     setAuthMode('user');
     setUserEmail(res?.email || email);
+    setAlerts([]);
+    setExcludedDates([]);
+    setSelectedAlertId(null);
   }
 
   if (step === 'start') {
@@ -302,6 +352,7 @@ export default function App() {
           userEmail={userEmail}
           onSelectGuest={handleSelectGuest}
           onOpenLogin={() => setAuthModalOpen(true)}
+          onViewPastActivities={handleViewPastActivities}
         />
         <UploadPanel
           onFileSelected={handleFileSelected}
@@ -330,6 +381,7 @@ export default function App() {
           userEmail={userEmail}
           onSelectGuest={handleSelectGuest}
           onOpenLogin={() => setAuthModalOpen(true)}
+          onViewPastActivities={handleViewPastActivities}
         />
         <main className="start-wrap">
           <div className="start-container">
@@ -367,6 +419,7 @@ export default function App() {
           userEmail={userEmail}
           onSelectGuest={handleSelectGuest}
           onOpenLogin={() => setAuthModalOpen(true)}
+          onViewPastActivities={handleViewPastActivities}
         />
 
         <div className="report-content">
@@ -385,7 +438,10 @@ export default function App() {
                 <div>
                   <h1 className="incident-headline">
                     {selectedAlert.slice} is losing{' '}
-                    <span className="loss-text">{formatInr(selectedAlert.daily_loss_inr)}</span> a day
+                    <span className="loss-text">{formatInr(selectedAlert.daily_loss_inr)}</span> a day{' '}
+                    <span className="chart-caption-muted" style={{ fontSize: '0.6em', fontWeight: 500 }}>
+                      (3-day average)
+                    </span>
                   </h1>
                   <p className="incident-subline">
                     Payments dropped from {formatRatePct(selectedAlert.success_rate_before)} success to{' '}
@@ -436,6 +492,7 @@ export default function App() {
                   <BaselineBarChart
                     baselineSeries={selectedAlert.baseline_series}
                     dailyLossInr={selectedAlert.daily_loss_inr}
+                    leakDates={selectedAlert.leak_dates}
                   />
                 </div>
                 <div className="split-col">
@@ -457,6 +514,14 @@ export default function App() {
                 isSubmitting={isSubmittingFeedback}
                 onSubmitFeedback={handleFeedback}
               />
+
+              {excludedDates.length > 0 ? (
+                <div className="feedback-bar" style={{ borderTop: 0, paddingTop: 0 }}>
+                  <span className="chart-caption-muted">
+                    Confirmed leak dates excluded from future baselines: {formatDateRange(excludedDates)}
+                  </span>
+                </div>
+              ) : null}
 
               <TicketPreview
                 ticket={ticket}

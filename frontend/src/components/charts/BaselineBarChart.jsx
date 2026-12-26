@@ -11,34 +11,48 @@ import {
   YAxis,
 } from 'recharts';
 
-export default function BaselineBarChart({ baselineSeries, dailyLossInr }) {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatSingleDate(iso) {
+  if (!iso) return null;
+  const [y, m, d] = String(iso).split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+export default function BaselineBarChart({ baselineSeries, leakDates }) {
   if (!baselineSeries) {
     return <div className="preview-missing">Baseline comparison data unavailable.</div>;
   }
 
-  const lossGap =
-    typeof dailyLossInr === 'number'
-      ? dailyLossInr
-      : Math.max(0, Number(baselineSeries.median || 0) - Number(baselineSeries.actual || 0));
+  const median = Number(baselineSeries.median || 0);
+  const actual = Number(baselineSeries.actual || 0);
+  const singleDayGap = Math.max(0, median - actual);
+  const shownDate =
+    Array.isArray(leakDates) && leakDates.length > 0
+      ? formatSingleDate(leakDates[leakDates.length - 1])
+      : null;
 
   const data = [
-    { name: 'Wk -4', base: baselineSeries.wk_minus_4, loss: 0, fill: '#94A3B8' },
-    { name: 'Wk -3', base: baselineSeries.wk_minus_3, loss: 0, fill: '#94A3B8' },
-    { name: 'Wk -2', base: baselineSeries.wk_minus_2, loss: 0, fill: '#94A3B8' },
-    { name: 'Wk -1', base: baselineSeries.wk_minus_1, loss: 0, fill: '#94A3B8' },
-    { name: 'Median', base: baselineSeries.median, loss: 0, fill: '#1F4D3A' },
-    { name: 'Actual', base: baselineSeries.actual, loss: lossGap, fill: '#141B34' },
+    { name: 'Wk -4', value: baselineSeries.wk_minus_4, fill: '#94A3B8' },
+    { name: 'Wk -3', value: baselineSeries.wk_minus_3, fill: '#94A3B8' },
+    { name: 'Wk -2', value: baselineSeries.wk_minus_2, fill: '#94A3B8' },
+    { name: 'Wk -1', value: baselineSeries.wk_minus_1, fill: '#94A3B8' },
+    { name: 'Median', value: median, fill: '#1F4D3A' },
+    { name: 'Actual', value: actual, fill: '#141B34' },
+    { name: 'Shortfall', value: singleDayGap, fill: '#C62828' },
   ];
 
   return (
     <div>
       <div className="chart-caption">
         <span>
-          Usual sales for this weekday: ₹{(Number(baselineSeries.median || 0) / 1000).toFixed(1)}k
+          {shownDate ? `${shownDate} · ` : ''}
+          Usual sales for this weekday: ₹{(median / 1000).toFixed(1)}k
         </span>
         <span className="chart-caption-muted">
-          You made: ₹{(Number(baselineSeries.actual || 0) / 1000).toFixed(1)}k · Lost:{' '}
-          <strong className="loss-text">₹{(lossGap / 1000).toFixed(1)}k</strong>
+          Actual: ₹{(actual / 1000).toFixed(1)}k · Shortfall:{' '}
+          <strong className="loss-text">₹{(singleDayGap / 1000).toFixed(1)}k</strong>
         </span>
       </div>
       <div style={{ width: '100%', height: 176 }}>
@@ -56,22 +70,23 @@ export default function BaselineBarChart({ baselineSeries, dailyLossInr }) {
               tick={{ fontSize: 11, fill: '#64748B' }}
               axisLine={false}
               tickLine={false}
-              width={46}
+              width={48}
             />
-            <ReferenceLine y={baselineSeries.median} stroke="#1F4D3A" strokeDasharray="4 3" />
+            <ReferenceLine y={median} stroke="#1F4D3A" strokeDasharray="4 3" />
             <Tooltip
-              formatter={(v, name) => [
-                `₹${Number(v).toLocaleString('en-IN')}`,
-                name === 'loss' ? 'Daily loss' : 'Successful revenue',
+              formatter={(v, _name, item) => [
+                `₹${Number(v || 0).toLocaleString('en-IN')}`,
+                item?.payload?.name === 'Shortfall'
+                  ? `Shortfall${shownDate ? ` (${shownDate})` : ''}`
+                  : 'Successful sales',
               ]}
               contentStyle={{ fontSize: 12, borderRadius: 4, borderColor: '#DCDFD8' }}
             />
-            <Bar dataKey="base" stackId="rev" isAnimationActive={false}>
+            <Bar dataKey="value" isAnimationActive={false}>
               {data.map((entry) => (
                 <Cell key={entry.name} fill={entry.fill} />
               ))}
             </Bar>
-            <Bar dataKey="loss" stackId="rev" fill="#C62828" isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>

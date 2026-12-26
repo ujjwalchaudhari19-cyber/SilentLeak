@@ -9,6 +9,7 @@ export default function Header({
   userEmail,
   onSelectGuest,
   onOpenLogin,
+  onViewPastActivities,
   onNewScan,
   showNewScan = false,
 }) {
@@ -37,26 +38,46 @@ export default function Header({
           <span className="status-tag status-tag--verified">Zero raw data retained</span>
         ) : null}
 
-        {authMode === 'user' && userEmail ? (
-          <span className="header-user">{userEmail}</span>
-        ) : null}
-
-        <div className="segmented-control" role="group" aria-label="Session mode">
-          <button
-            type="button"
-            className={`segmented-btn ${authMode === 'guest' ? 'segmented-btn--active' : ''}`}
-            onClick={onSelectGuest}
-          >
-            Guest
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${authMode === 'user' ? 'segmented-btn--active' : ''}`}
-            onClick={onOpenLogin}
-          >
-            Login
-          </button>
-        </div>
+        {authMode === 'user' ? (
+          <>
+            {onViewPastActivities && !showNewScan ? (
+              <button
+                type="button"
+                className="btn btn--secondary btn--subtle"
+                onClick={onViewPastActivities}
+              >
+                View past activities
+              </button>
+            ) : null}
+            <span className="header-user" title={userEmail || 'Signed in'}>
+              {userEmail || 'Account'}
+            </span>
+            <button
+              type="button"
+              className="btn btn--secondary btn--subtle"
+              onClick={onSelectGuest}
+            >
+              Sign out
+            </button>
+          </>
+        ) : (
+          <div className="segmented-control" role="group" aria-label="Session mode">
+            <button
+              type="button"
+              className="segmented-btn segmented-btn--active"
+              onClick={onSelectGuest}
+            >
+              Guest
+            </button>
+            <button
+              type="button"
+              className="segmented-btn"
+              onClick={onOpenLogin}
+            >
+              Login
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );
