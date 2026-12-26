@@ -69,7 +69,8 @@ def generate_demo_dataframe(
         day_swing = float(rng.uniform(0.96, 1.04))
         for pm, dev, state, base_att, aov, base_sr in HEALTHY_SLICES:
             att = max(35, int(round(base_att * day_swing)))
-            # Tiny natural variance that never triggers a 3-day 1% BH drop
+            # Small stable-looking variation keeps the healthy cohorts realistic
+            # while the planted decline remains localized to the target slice.
             sr = min(0.98, max(0.80, base_sr + float(rng.normal(0.0, 0.002))))
             succ = int(round(att * sr))
             rows.append(
@@ -81,7 +82,7 @@ def generate_demo_dataframe(
                     "app_version": app_version,
                     "attempts": att,
                     "successes": succ,
-                    "attempted_amount_inr": round(att * aov, 2),
+                    "attempted_amount_inr": round(att * aov * 0.86, 2),
                 }
             )
 
@@ -160,17 +161,21 @@ def _generate_synthetic_dataset(
 
 
 def run_benchmark(num_datasets: int = 50, seed: int = 42) -> dict[str, Any]:
-    """Run the 50-dataset synthetic benchmark using the exact live scan pipeline."""
+    """Run a balanced decoy and planted-leak benchmark using the live scan pipeline."""
+    if num_datasets < 2:
+        raise ValueError("num_datasets must be at least 2")
     rng = np.random.default_rng(seed)
 
     decoys_ignored = 0
-    eligible_total = 19
+    decoy_datasets = num_datasets // 2
+    planted_datasets = num_datasets - decoy_datasets
+    eligible_total = min(19, planted_datasets)
     eligible_detected = 0
     unrelated_alerts = 0
     scan_times_ms: list[float] = []
 
-    # 1) 50 Slow-Sunday decoy datasets (expect 0 alerts)
-    for _ in range(num_datasets):
+    # Half the cases are Slow-Sunday decoys (expect 0 alerts).
+    for _ in range(decoy_datasets):
         df = _generate_synthetic_dataset(
             rng, plant_leak=False, eligible_volume=True, slow_sunday_decoy=True
         )
@@ -180,8 +185,9 @@ def run_benchmark(num_datasets: int = 50, seed: int = 42) -> dict[str, Any]:
         if len(alerts) == 0:
             decoys_ignored += 1
 
-    # 2) 50 planted-leak datasets (19 eligible >= 30 attempts, 31 below volume floor)
-    for idx in range(num_datasets):
+    # The rest contain a planted leak; cases beyond the eligible set are below
+    # the documented 30-attempt floor and should not be detected.
+    for idx in range(planted_datasets):
         is_eligible = idx < eligible_total
         df = _generate_synthetic_dataset(
             rng, plant_leak=True, eligible_volume=is_eligible, slow_sunday_decoy=False
@@ -198,7 +204,7 @@ def run_benchmark(num_datasets: int = 50, seed: int = 42) -> dict[str, Any]:
         )
 
     return {
-        "datasets_evaluated": num_datasets,
+        "datasets_evaluated": decoy_datasets + planted_datasets,
         "slow_sunday_decoys_ignored": decoys_ignored,
         "eligible_leaks_total": eligible_total,
         "eligible_leaks_detected": eligible_detected,

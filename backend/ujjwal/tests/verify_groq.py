@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from ..main import create_app
 from ..ticket_generator import DEFAULT_MODEL, logger
-from .conftest import Engine, upload
+from .conftest import upload
 
 
 def main():
@@ -48,11 +48,12 @@ def main():
     folder = Path(__file__).resolve().parents[1]
     with (
         TemporaryDirectory(dir=folder) as tmp,
-        TestClient(create_app(Path(tmp), Engine())) as api,
+        TestClient(create_app(Path(tmp))) as api,
     ):
         session = api.post("/api/auth/guest", json={}).json()
         api.headers["Authorization"] = "Bearer " + session["access_token"]
-        alert = upload(api).raise_for_status().json()["alerts"][0]
+        demo = folder.parent / "shreeyash" / "engine" / "demo_data.csv"
+        (alert,) = upload(api, demo.read_bytes()).raise_for_status().json()["alerts"]
         os.environ["GROQ_MODEL"] = model
         os.environ["GROQ_API_KEY"] = key
         try:
@@ -79,7 +80,13 @@ def main():
         if elapsed > 3000 or data["latency_ms"] > 3000:
             raise SystemExit("Draft exceeded the response budget.")
         if not all(
-            text in data["body"] for text in ("₹40,000", "₹1.0L–₹1.4L", "91%", "47%")
+            text in data["body"]
+            for text in (
+                f"₹{alert['daily_loss_inr']:,.0f}",
+                "₹1.0L–₹1.4L",
+                f"{alert['success_rate_before']:g}%",
+                f"{alert['success_rate_after']:g}%",
+            )
         ):
             raise SystemExit("Unexpected figures in ticket.")
         print("PASS: live draft, expected figures, within budget.")

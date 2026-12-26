@@ -10,7 +10,9 @@ py -3.13 -m venv .venv
 
 Open http://127.0.0.1:8000/docs to start a guest session and authorize with the returned bearer token. Both demo and uploaded CSVs use `POST /api/scan` with a `text/csv` file and optional JSON array in `promo_dates`. The multipart request limit is 10 MiB.
 
-The API uses `backend.shreeyash.engine` on the backend branch and falls back to `backend.engine` in the original layout. Scans return 503 until the package exports `validate_and_load`, `run_scan` and `build_replay_frames`. Override the module path with `SILENTLEAK_ENGINE` if needed. Test fixtures are isolated from the running app.
+The API uses [Shreeyash’s engine](../shreeyash/engine/__init__.py) on the backend branch. It calls `validate_and_load`, `run_scan` and `build_replay_frames`. The validation count represents unique aggregate buckets. Replay uses the same historical exclusions as detection, while the three incident days stay visible. Only the derived alerts and replay frames survive the scan.
+
+The original layout can use `backend.engine`. Set `SILENTLEAK_ENGINE` to override the module path. Missing engine functions return 503.
 
 ## Local settings
 
@@ -23,11 +25,11 @@ The API uses `backend.shreeyash.engine` on the backend branch and falls back to 
 
 ## Tests
 
-Run `.\.venv\Scripts\python.exe -B -m pytest -q --basetemp=test-publish-tmp` from this folder. The API tests use a temporary database and simulated provider responses. The separate test in `tests/test_demo.py` runs the real engine when its exports become available.
+Run `.\.venv\Scripts\python.exe -B -m pytest -q --basetemp=test-publish-tmp` from this folder. The API tests use a temporary database and simulated provider responses. The integration tests in `tests/test_demo.py` require the shared engine and exercise both demo CSVs, duplicate rows, historical exclusions and feedback.
 
 Use [demo_payments.csv](tests/fixtures/demo_payments.csv) with the same multipart scan route as any other upload. It has 28 comparison days plus December 9–11, 2026. At 142 attempts per day and ₹640 per attempt, the drop from 129 to 67 successful payments implies about ₹39,680 lost per day. The replay projects savings after day three. A confirmed incident excludes its dates from future baseline comparisons. Correcting the verdict removes only that incident's exclusions.
 
-To exercise the API manually, authorize in the docs, upload the file, and use the returned alert ID for replay, ticket drafting and feedback. Check the updated feed and privacy status. The engine owns eligibility, severity, attribution and loss ranges.
+To exercise the full integration, authorize in the docs and upload the [engine demo CSV](../shreeyash/engine/demo_data.csv). Expect one P1 alert for UPI × iPhone × Maharashtra, ID `alt_upi_iphone_maharashtra`, with App v4.2 as a release hint. The daily estimate of ₹39,680 gives ₹7,14,240 in projected savings over 18 days if fixed on day three. Use the alert ID for replay, ticket drafting and feedback. Check the updated feed and privacy status.
 
 ## Live Groq verification
 

@@ -31,8 +31,8 @@ def prune_with_adtributor(
     # Check every significant parent against every significant descendant.
     for parent_key, parent in sig_by_key.items():
         parent_loss = parent["raw_daily_loss_inr"]
-        parent_lost_succ = parent.get("raw_lost_successes", 0.0)
-        if parent_loss <= 0 and parent_lost_succ <= 0:
+        parent_lost_successes = parent.get("raw_lost_successes", 0.0)
+        if parent_loss <= 0 or parent_lost_successes <= 0:
             continue
 
         parent_set = set(parent_key)
@@ -42,15 +42,16 @@ def prune_with_adtributor(
             if not parent_set.issubset(set(child_key)):
                 continue
 
-            loss_ratio = (
-                child["raw_daily_loss_inr"] / parent_loss if parent_loss > 0 else 0.0
+            # Parent and child AOVs differ, so their raw rupee estimates are not
+            # directly comparable. Reprice the child's lost successes using the
+            # parent's realized loss per lost success before applying the rule.
+            child_at_parent_mix = (
+                child.get("raw_lost_successes", 0.0)
+                * parent_loss
+                / parent_lost_successes
             )
-            succ_ratio = (
-                child.get("raw_lost_successes", 0.0) / parent_lost_succ
-                if parent_lost_succ > 0
-                else 0.0
-            )
-            if max(loss_ratio, succ_ratio) >= threshold:
+            loss_ratio = child_at_parent_mix / parent_loss
+            if loss_ratio >= threshold:
                 suppressed_keys.add(parent_key)
                 break
 

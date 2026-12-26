@@ -7,9 +7,9 @@ import time
 import pandas as pd
 import pytest
 
-from backend.engine import build_replay_frames, run_scan, validate_and_load
-from backend.engine.benchmark import generate_demo_dataframe, run_benchmark
-from backend.engine.ingestion import derive_releases
+from backend.shreeyash.engine import build_replay_frames, run_scan, validate_and_load
+from backend.shreeyash.engine.benchmark import generate_demo_dataframe, run_benchmark
+from backend.shreeyash.engine.ingestion import derive_releases
 
 
 def test_pii_stripping_and_validation() -> None:
@@ -29,6 +29,16 @@ def test_pii_stripping_and_validation() -> None:
 
 def test_demo_scan_single_root_cause_and_speed() -> None:
     df = generate_demo_dataframe()
+    daily_sales = (
+        df.assign(
+            sales_inr=df["attempted_amount_inr"]
+            * df["successes"]
+            / df["attempts"]
+        )
+        .groupby("date")["sales_inr"]
+        .sum()
+    )
+    assert daily_sales.between(950_000, 1_050_000).all()
     csv_bytes = df.to_csv(index=False).encode("utf-8")
     cleaned_df, report = validate_and_load(csv_bytes)
     assert report["valid"] is True
@@ -94,6 +104,7 @@ def test_build_replay_frames() -> None:
 
 def test_benchmark_50_datasets() -> None:
     results = run_benchmark(num_datasets=50)
-    assert results["slow_sunday_decoys_ignored"] == 50
+    assert results["datasets_evaluated"] == 50
+    assert results["slow_sunday_decoys_ignored"] == 25
     assert results["eligible_leaks_detected"] >= 18
     assert results["unrelated_alerts_per_dataset"] <= 0.5

@@ -117,11 +117,21 @@ def validate_dataframe(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     working = working.loc[parsed_dates.notna()].copy()
     working["date"] = parsed_dates.loc[parsed_dates.notna()].dt.strftime("%Y-%m-%d")
 
+    # The baseline and three day detector require a complete daily timeline.
+    if not working.empty:
+        observed = pd.DatetimeIndex(pd.to_datetime(working["date"].unique())).sort_values()
+        expected = pd.date_range(observed[0], observed[-1], freq="D")
+        missing = expected.difference(observed)
+        if len(missing):
+            errors.append(f"Date history has {len(missing)} missing calendar day(s).")
+
     # Normalize string dimension columns.
     for col in ("payment_method", "device", "state", "app_version"):
         working[col] = working[col].astype(str).str.strip()
         if (working[col] == "").any() or (working[col].str.lower() == "nan").any():
             errors.append(f"Column '{col}' contains empty or null values.")
+    if not working.empty and working["state"].str.len().le(2).any():
+        errors.append("Column 'state' must contain full state names.")
 
     # Coerce and validate numeric columns.
     for col in ("attempts", "successes"):

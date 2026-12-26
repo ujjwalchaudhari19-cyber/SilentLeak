@@ -45,6 +45,30 @@ def releases(df):
     ]
 
 
+def build_replays(engine, df, alerts, excluded):
+    """Keep the replay builder's second scan on the same historical baseline."""
+    if not alerts:
+        return {}
+    # build_replay_frames only accepts a frame and an ID. It runs a fresh
+    # scan without masks, so remove excluded history but keep all test days.
+    if excluded:
+        window_start = alerts[0].leak_dates[0].isoformat()
+        masked = {day for day in excluded if day < window_start}
+        if masked:
+            df = df.loc[~df["date"].isin(masked)]
+    replays = {}
+    for alert in alerts:
+        replay = Replay.model_validate(engine.build_replay_frames(df, alert.alert_id))
+        if (
+            replay.alert_id != alert.alert_id
+            or replay.daily_loss_inr != alert.daily_loss_inr
+            or alert.alert_id in replays
+        ):
+            raise ValueError("Inconsistent alert")
+        replays[alert.alert_id] = replay
+    return replays
+
+
 def scan(state, conn, owner, raw, promos):
     row_count = validate_csv(raw)
     engine = state.engine or load_engine(state.engine_module)
@@ -75,26 +99,18 @@ def scan(state, conn, owner, raw, promos):
         validation = Validation.model_validate(
             {k: report[k] for k in Validation.model_fields}
         )
-        if validation.row_count != row_count or len(df) != row_count:
+        # The engine reports unique aggregate buckets after deduplication.
+        if validation.row_count != len(df) or len(df) > row_count:
             raise ValueError("Inconsistent aggregate count")
+        skip_dates = db.excluded(conn, owner)
         results = engine.run_scan(
             df,
-            skip_dates=db.excluded(conn, owner),
+            skip_dates=skip_dates,
             promo_dates=promos,
             releases=releases(df),
         )
         alerts = [Alert.model_validate(a) for a in results]
-        # Build replay while the temporary frame still exists. Only derived series are persisted.
-        replays = {}
-        for a in alerts:
-            replay = Replay.model_validate(engine.build_replay_frames(df, a.alert_id))
-            if (
-                replay.alert_id != a.alert_id
-                or replay.daily_loss_inr != a.daily_loss_inr
-                or a.alert_id in replays
-            ):
-                raise ValueError("Inconsistent alert")
-            replays[a.alert_id] = replay
+        replays = build_replays(engine, df, alerts, set(skip_dates).union(promos))
     except HTTPException:
         raise
     except Exception:  # noqa: BLE001 - external engine errors may include CSV values
