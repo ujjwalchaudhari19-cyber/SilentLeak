@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 from contextlib import asynccontextmanager
@@ -27,17 +28,36 @@ if os.getenv("SILENTLEAK_ENV") != "production":
 
 
 def initialize_firebase(folder, production):
-    key = Path(
-        os.getenv(
-            "SILENTLEAK_FIREBASE_CREDENTIALS", folder / "firebase-service-account.json"
-        )
-    )
-    if not key.is_file():
-        if production or os.getenv("SILENTLEAK_FIREBASE_CREDENTIALS"):
-            raise RuntimeError("Firebase Admin credentials are missing.")
-        return None
     project = os.getenv("FIREBASE_PROJECT_ID", "silentleak")
-    credential = credentials.Certificate(str(key))
+    raw_json = (
+        os.getenv("SILENTLEAK_FIREBASE_CREDENTIALS_JSON")
+        or os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
+        or ""
+    ).strip()
+    if raw_json:
+        try:
+            info = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Firebase Admin credentials JSON is invalid.") from exc
+        credential = credentials.Certificate(info)
+    else:
+        explicit = os.getenv("SILENTLEAK_FIREBASE_CREDENTIALS")
+        candidates = (
+            [Path(explicit)]
+            if explicit
+            else []
+        ) + [
+            Path("/run/secrets/firebase.json"),
+            Path("/etc/secrets/firebase.json"),
+            Path("/etc/secrets/firebase-service-account.json"),
+            folder / "firebase-service-account.json",
+        ]
+        key = next((p for p in candidates if p.is_file()), None)
+        if key is None:
+            if production or explicit:
+                raise RuntimeError("Firebase Admin credentials are missing.")
+            return None
+        credential = credentials.Certificate(str(key))
     if credential.project_id != project:
         raise RuntimeError("Firebase project mismatch.")
     return firebase_admin.initialize_app(

@@ -257,3 +257,42 @@ def test_database_scan_allowlist_and_secret_redaction(monkeypatch):
     with pytest.raises(Exception) as invalid:
         scan.read_database(data)
     assert "private-password" not in str(invalid.value)
+
+
+def test_initialize_firebase_supports_json_env_and_missing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from .. import main as app_main
+
+    monkeypatch.setenv("FIREBASE_PROJECT_ID", "silentleak")
+    monkeypatch.delenv("SILENTLEAK_FIREBASE_CREDENTIALS", raising=False)
+    monkeypatch.delenv("SILENTLEAK_FIREBASE_CREDENTIALS_JSON", raising=False)
+    monkeypatch.delenv("FIREBASE_SERVICE_ACCOUNT_JSON", raising=False)
+
+    # Local non-production without file returns None cleanly
+    assert app_main.initialize_firebase(tmp_path, production=False) is None
+
+    # Invalid JSON raises clear error
+    monkeypatch.setenv("SILENTLEAK_FIREBASE_CREDENTIALS_JSON", "{not-json")
+    with pytest.raises(RuntimeError, match="invalid"):
+        app_main.initialize_firebase(tmp_path, production=True)
+
+    # Valid JSON initializes Firebase app with Certificate(dict)
+    captured = {}
+
+    def fake_cert(arg):
+        captured["cert"] = arg
+        return SimpleNamespace(project_id="silentleak")
+
+    monkeypatch.setattr(app_main.credentials, "Certificate", fake_cert)
+    monkeypatch.setattr(
+        app_main.firebase_admin,
+        "initialize_app",
+        lambda cred, opts, name: {"cred": cred, "opts": opts, "name": name},
+    )
+    monkeypatch.setenv(
+        "SILENTLEAK_FIREBASE_CREDENTIALS_JSON",
+        json.dumps({"type": "service_account", "project_id": "silentleak"}),
+    )
+    res = app_main.initialize_firebase(tmp_path, production=True)
+    assert captured["cert"]["project_id"] == "silentleak"
+    assert res["opts"]["projectId"] == "silentleak"
