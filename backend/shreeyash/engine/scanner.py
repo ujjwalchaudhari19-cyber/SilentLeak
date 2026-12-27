@@ -10,7 +10,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binomtest
 
-from .baseline import MIN_VOLUME_FLOOR, compute_same_weekday_baseline
+from .baseline import (
+    MIN_VOLUME_FLOOR,
+    compute_same_weekday_baseline_from_map,
+)
 
 SLICE_DIMENSIONS: tuple[str, ...] = ("payment_method", "device", "state")
 BH_ALPHA = 0.01
@@ -72,6 +75,21 @@ def scan_slices(
         return [], {}, []
 
     excluded_dates = set(skip_dates or []) | set(promo_dates or [])
+    earliest_dt = datetime.strptime(str(df["date"].min()), "%Y-%m-%d")
+    hist_candidates_by_test_date: dict[str, list[str]] = {}
+    for td in test_dates:
+        td_dt = datetime.strptime(td, "%Y-%m-%d")
+        cands: list[str] = []
+        wk = 1
+        while True:
+            hist_dt = td_dt - timedelta(days=7 * wk)
+            if hist_dt < earliest_dt:
+                break
+            wk += 1
+            hist_str = hist_dt.strftime("%Y-%m-%d")
+            if hist_str not in excluded_dates:
+                cands.append(hist_str)
+        hist_candidates_by_test_date[td] = cands
 
     all_metrics: dict[tuple[tuple[str, str], ...], dict[str, Any]] = {}
     candidates: list[dict[str, Any]] = []
@@ -79,33 +97,47 @@ def scan_slices(
     for r in (1, 2, 3):
         for dim_combo in combinations(SLICE_DIMENSIONS, r):
             grouped = (
-                df.groupby(list(dim_combo) + ["date"], as_index=False)[
+                df.groupby(list(dim_combo) + ["date"], as_index=False, sort=False)[
                     ["attempts", "successes", "attempted_amount_inr"]
                 ]
                 .sum()
             )
 
-            for key_vals, slice_df in grouped.groupby(list(dim_combo)):
-                if not isinstance(key_vals, tuple):
-                    key_vals = (key_vals,)
-                dim_items = tuple(zip(dim_combo, [str(v) for v in key_vals]))
+            # Build plain dict maps in a single pass instead of repeated DataFrame indexing.
+            slice_maps: dict[tuple[str, ...], dict[str, tuple[int, int, float]]] = {}
+            dim_cols = [grouped[c].astype(str).tolist() for c in dim_combo]
+            dates_col = grouped["date"].astype(str).tolist()
+            att_col = grouped["attempts"].tolist()
+            succ_col = grouped["successes"].tolist()
+            amt_col = grouped["attempted_amount_inr"].tolist()
 
-                daily_slice = slice_df.set_index("date").sort_index()
+            for row_idx, d_str in enumerate(dates_col):
+                key_tuple = tuple(col[row_idx] for col in dim_cols)
+                bucket_map = slice_maps.get(key_tuple)
+                if bucket_map is None:
+                    bucket_map = {}
+                    slice_maps[key_tuple] = bucket_map
+                bucket_map[d_str] = (
+                    int(att_col[row_idx]),
+                    int(succ_col[row_idx]),
+                    float(amt_col[row_idx]),
+                )
+
+            for key_vals, date_map in slice_maps.items():
+                dim_items = tuple(zip(dim_combo, key_vals))
 
                 # Check that all 3 test days exist and meet the volume floor.
-                if not all(d in daily_slice.index for d in test_dates):
-                    continue
-
                 day_baselines: list[dict[str, Any]] = []
                 failed_floor_or_baseline = False
                 for d in test_dates:
-                    if int(daily_slice.loc[d, "attempts"]) < min_attempts:
+                    test_row = date_map.get(d)
+                    if test_row is None or test_row[0] < min_attempts:
                         failed_floor_or_baseline = True
                         break
-                    bl = compute_same_weekday_baseline(
-                        daily_slice,
+                    bl = compute_same_weekday_baseline_from_map(
+                        date_map,
                         target_date=d,
-                        excluded_dates=excluded_dates,
+                        candidate_hist_dates=hist_candidates_by_test_date[d],
                         min_attempts=min_attempts,
                     )
                     if bl is None:
@@ -115,6 +147,18 @@ def scan_slices(
 
                 if failed_floor_or_baseline:
                     continue
+
+                daily_slice = pd.DataFrame(
+                    [
+                        {
+                            "date": d_k,
+                            "attempts": v[0],
+                            "successes": v[1],
+                            "attempted_amount_inr": v[2],
+                        }
+                        for d_k, v in sorted(date_map.items())
+                    ]
+                ).set_index("date")
 
                 total_attempts = sum(b["attempts"] for b in day_baselines)
                 total_successes = sum(b["successes"] for b in day_baselines)

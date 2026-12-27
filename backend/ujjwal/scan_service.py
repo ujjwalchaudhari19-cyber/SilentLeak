@@ -124,7 +124,6 @@ def scan(state, conn, owner, raw, promos):
         ) from None
     finally:
         del df, raw
-        gc.collect()
     return ScanResult(
         scan_id=scan_id,
         validation=validation,

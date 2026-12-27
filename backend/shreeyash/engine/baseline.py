@@ -16,60 +16,42 @@ def _to_date(date_str: str) -> datetime:
     return datetime.strptime(date_str, "%Y-%m-%d")
 
 
-def compute_same_weekday_baseline(
-    daily_slice: pd.DataFrame,
+def compute_same_weekday_baseline_from_map(
+    date_map: dict[str, tuple[int, int, float]],
     target_date: str,
-    excluded_dates: set[str],
+    candidate_hist_dates: list[str],
     min_attempts: int = MIN_VOLUME_FLOOR,
 ) -> dict[str, Any] | None:
-    """Compute 4-week same-weekday median baseline for a single target date.
-
-    Masks (`excluded_dates` = promo_dates | skip_dates) apply ONLY to historical
-    comparison dates, never to `target_date`. When a same-weekday date is masked
-    or below `min_attempts`, the lookback steps earlier (Wk -5, Wk -6, ...) within
-    the available history to replace it up to 4 valid comparisons.
-    """
-    if daily_slice.empty or target_date not in daily_slice.index:
+    """Fast dict-based 4-week same-weekday median baseline using precomputed candidate dates."""
+    target_row = date_map.get(target_date)
+    if target_row is None:
         return None
-
-    target_dt = _to_date(target_date)
-    earliest_dt = _to_date(str(daily_slice.index.min()))
 
     valid_rates: list[float] = []
     valid_revs: list[float] = []
     comparison_dates: list[str] = []
 
-    wk = 1
-    while len(valid_rates) < TARGET_COMPARISON_WEEKS:
-        hist_dt = target_dt - timedelta(days=7 * wk)
-        if hist_dt < earliest_dt:
-            break
-        wk += 1
-
-        hist_date = hist_dt.strftime("%Y-%m-%d")
-        if hist_date in excluded_dates or hist_date not in daily_slice.index:
+    for hist_date in candidate_hist_dates:
+        row = date_map.get(hist_date)
+        if row is None:
             continue
-
-        row = daily_slice.loc[hist_date]
-        attempts = int(row["attempts"])
+        attempts, successes, amount = row
         if attempts < min_attempts:
             continue
 
-        successes = int(row["successes"])
-        amount = float(row["attempted_amount_inr"])
         sr = successes / attempts
         succ_rev = amount * sr
-
         valid_rates.append(sr)
         valid_revs.append(succ_rev)
         comparison_dates.append(hist_date)
+        if len(valid_rates) >= TARGET_COMPARISON_WEEKS:
+            break
 
     if not valid_rates:
         return None
 
-    # Map chronologically oldest -> newest into wk_minus_4 .. wk_minus_1 slots.
     ordered_revs = list(reversed(valid_revs))
-    padded = [None] * (TARGET_COMPARISON_WEEKS - len(ordered_revs)) + ordered_revs
+    padded: list[float | None] = [None] * (TARGET_COMPARISON_WEEKS - len(ordered_revs)) + ordered_revs
     weekly_revs: dict[str, int | None] = {
         "wk_minus_4": int(round(padded[0])) if padded[0] is not None else None,
         "wk_minus_3": int(round(padded[1])) if padded[1] is not None else None,
@@ -77,10 +59,7 @@ def compute_same_weekday_baseline(
         "wk_minus_1": int(round(padded[3])) if padded[3] is not None else None,
     }
 
-    target_row = daily_slice.loc[target_date]
-    t_attempts = int(target_row["attempts"])
-    t_successes = int(target_row["successes"])
-    t_amount = float(target_row["attempted_amount_inr"])
+    t_attempts, t_successes, t_amount = target_row
     t_sr = t_successes / t_attempts if t_attempts > 0 else 0.0
     t_actual_rev = t_amount * t_sr
 
@@ -120,3 +99,45 @@ def compute_same_weekday_baseline(
         "adaptive_upper_sr": adaptive_upper_sr,
         "baseline_method": "same_weekday_median",
     }
+
+
+def compute_same_weekday_baseline(
+    daily_slice: pd.DataFrame,
+    target_date: str,
+    excluded_dates: set[str],
+    min_attempts: int = MIN_VOLUME_FLOOR,
+) -> dict[str, Any] | None:
+    """Compute 4-week same-weekday median baseline for a single target date.
+
+    Masks (`excluded_dates` = promo_dates | skip_dates) apply ONLY to historical
+    comparison dates, never to `target_date`. When a same-weekday date is masked
+    or below `min_attempts`, the lookback steps earlier (Wk -5, Wk -6, ...) within
+    the available history to replace it up to 4 valid comparisons.
+    """
+    if daily_slice.empty or target_date not in daily_slice.index:
+        return None
+
+    target_dt = _to_date(target_date)
+    earliest_dt = _to_date(str(daily_slice.index.min()))
+
+    candidate_hist_dates: list[str] = []
+    wk = 1
+    while True:
+        hist_dt = target_dt - timedelta(days=7 * wk)
+        if hist_dt < earliest_dt:
+            break
+        wk += 1
+        hist_date = hist_dt.strftime("%Y-%m-%d")
+        if hist_date not in excluded_dates and hist_date in daily_slice.index:
+            candidate_hist_dates.append(hist_date)
+
+    date_map = {
+        str(idx): (int(row["attempts"]), int(row["successes"]), float(row["attempted_amount_inr"]))
+        for idx, row in daily_slice.iterrows()
+    }
+    return compute_same_weekday_baseline_from_map(
+        date_map,
+        target_date=target_date,
+        candidate_hist_dates=candidate_hist_dates,
+        min_attempts=min_attempts,
+    )

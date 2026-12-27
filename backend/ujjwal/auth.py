@@ -39,7 +39,14 @@ class FirebaseVerifier:
         if pending is not None:
             return pending.result()
         try:
-            claims = firebase_auth.verify_id_token(token, app=app, check_revoked=True)
+            check_revoked = os.getenv("SILENTLEAK_CHECK_REVOKED", "true").lower() not in {
+                "0",
+                "false",
+                "no",
+            }
+            claims = firebase_auth.verify_id_token(
+                token, app=app, check_revoked=check_revoked
+            )
             uid = claims["uid"]
         except Exception as error:
             with self._lock:
