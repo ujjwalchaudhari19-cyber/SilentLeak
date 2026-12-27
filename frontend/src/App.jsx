@@ -123,7 +123,8 @@ export default function App({route, finishEntry}) {
   function exitDemo() {
     run('Restoring workspace…',async()=>{
       await api.exitDemo(original.session)
-      api.setWorkspace(original.workspace)
+      const targetWorkspace = original.workspace === original.workspaces[0]?.id ? '' : original.workspace
+      api.setWorkspace(targetWorkspace)
       try {
         const [result, records] = await Promise.all([api.feed(), api.history()])
         setWorkspace(original.workspace)
@@ -132,6 +133,11 @@ export default function App({route, finishEntry}) {
         setOriginal(null)
         display(result, records)
       } catch (error) {
+        if (error.code === 'WORKSPACE_DENIED') {
+          api.setWorkspace('')
+          await connect(original.session)
+          return
+        }
         api.restore(session)
         throw error
       }
@@ -167,6 +173,24 @@ export default function App({route, finishEntry}) {
     try {
       await task()
     } catch (err) {
+      if (err.code === 'WORKSPACE_DENIED' && !original) {
+        try {
+          api.setWorkspace('')
+          const choices = await api.workspaces()
+          const valid = choices.find(c => c.id === workspace)
+          if (!valid) {
+            setWorkspaces(choices)
+            setWorkspace(choices[0]?.id || '')
+            const [result, records] = await Promise.all([api.feed(), api.history()])
+            display(result, records)
+            setError('Workspace access changed. Switched back to your Personal workspace.')
+            return
+          }
+          api.setWorkspace(workspace === choices[0]?.id ? '' : workspace)
+        } catch {
+          // Fall through to showing the error message
+        }
+      }
       setError(err.message)
     } finally {
       setBusy('')

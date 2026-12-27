@@ -76,6 +76,7 @@ async function performRequest(path,body,accessToken,key,method) {
     const line = data?.error?.details?.line
     const error = new Error((line ? 'Row ' + line + ' · ' : '') + (data?.error?.message || 'The API is unavailable. Try again.'))
     error.status = response.status
+    error.code = data?.error?.code
     if (response.status === 401 && accessToken && accessToken === token) onUnauthorized?.()
     throw error
   }

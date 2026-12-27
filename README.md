@@ -101,11 +101,11 @@ flowchart LR
 
 ## Verified Benchmark & Quality Metrics
 
-Measured against the current codebase (`82/82` automated tests passing):
+Measured against the current codebase (`83/83` automated backend + engine tests passing):
 
 | Metric | Target | Measured Result |
 | :--- | :--- | :--- |
-| **Detection window** | ≤ 3 days | **3 days** (`205.0 ms` demo scan, `158.1 ms` avg scan) |
+| **Detection window** | ≤ 3 days | **3 days** (`140.8 ms` total demo pipeline, `66.7 ms` avg benchmark scan) |
 | **Precision (50 synthetic datasets)** | ≥ 90% | **100.0%** (`19` TP, `0` FP, `25/25` Slow-Sunday decoys ignored) |
 | **Recall (50 synthetic datasets)** | ≥ 85% | **100.0%** (`19/19` eligible leaks detected, `0.0` unrelated alerts/dataset) |
 | **Edge-case suite** | Pass | **4/4 passed** (festival surge, multi-slice leaks, gradual drift, 29-attempt floor) |
@@ -138,7 +138,6 @@ SilentLeak/
 ├── .github/workflows/ci.yml        # Backend tests + 50-dataset benchmark + frontend build
 ├── compose.yaml                    # Production app + opt-in monitoring worker profile
 ├── Dockerfile                      # Multi-stage hardened container (UID 10001, read-only FS)
-├── SHARED_CONTRACT.md              # API, schema, and privacy contract
 ├── backend/
 │   ├── shreeyash/engine/           # Detection engine (baseline, scanner, adtributor, intelligence, benchmark)
 │   └── ujjwal/                     # FastAPI API, auth, db, monitoring, worker, team, observability, tests
@@ -186,6 +185,15 @@ curl -f http://127.0.0.1:8000/healthz
 docker compose --env-file frontend/.env.local --profile monitoring up -d
 ```
 
+### Render Deployment (Docker + Firebase Auth)
+1. Create a **Docker** Web Service on Render pointing to `main` with Health Check Path `/healthz`.
+2. Add Environment Variables (use the bare hostname for `VITE_FIREBASE_AUTH_DOMAIN`, without `https://`):
+   - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`
+   - `GROQ_API_KEY` (optional; falls back to local Python ticket formatting if unset)
+3. Add a Render Secret File named `firebase.json` (mounted at `/etc/secrets/firebase.json`) with your Firebase Admin service-account JSON matching `VITE_FIREBASE_PROJECT_ID`.
+4. Add your `*.onrender.com` domain under **Firebase Console → Authentication → Settings → Authorized domains**.
+5. *(Optional on paid plans)* Mount a persistent disk at `/data` so SQLite (`silentleak.db`) and `secret.key` persist across redeploys.
+
 ---
 
 ## Privacy Principles
@@ -209,4 +217,4 @@ docker compose --env-file frontend/.env.local --profile monitoring up -d
 
 - Work on a feature branch and open a pull request into `main`.
 - Never commit API keys, `.env` files, or Firebase service account credentials.
-- Update `SHARED_CONTRACT.md` alongside any agreed API or schema change.
+- Coordinate API or schema updates across backend and frontend owners before merging.
