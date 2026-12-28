@@ -1,8 +1,7 @@
-import React, {useState} from 'react'
-import {ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, MailCheck, ShieldAlert} from 'lucide-react'
+import React, {useEffect, useRef, useState} from 'react'
+import {ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, Mail, MailCheck, ShieldAlert, X} from 'lucide-react'
 import {firebaseConfigured} from '../firebase'
 import {resetPassword} from '../api/client'
-import Brand from './Brand'
 
 function GoogleButton({login, disabled}) {
   const useLocalhost = typeof location !== 'undefined' && location.hostname === '127.0.0.1'
@@ -22,26 +21,34 @@ function GoogleButton({login, disabled}) {
   </button>
 }
 
-export default function AuthPage(props) {
-  return <main className="authPage">
-    <div className="authArtwork">
-      <Brand/>
-      <div className="authHeadline">See where revenue<br/><em>slips away.</em></div>
-    </div>
-    <div className="authPanel">
-      <div className="authContent"><AccountForm {...props}/></div>
-    </div>
-  </main>
+export default function AuthDialog({onDismiss, ...props}) {
+  const ref = useRef(null)
+  const locked = !!props.busy || props.step === 'checking'
+  useEffect(() => {
+    const dialog = ref.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  function dismiss() {
+    if (locked) return
+    ref.current.close()
+    onDismiss()
+  }
+  return <dialog className="authDialog" ref={ref} aria-labelledby="account-heading"
+    onCancel={event => { event.preventDefault(); dismiss() }}>
+    <button className="close plain" type="button" disabled={locked} aria-label="Close sign-in" onClick={dismiss}><X/></button>
+    <AccountForm {...props}/>
+  </dialog>
 }
 
 function AccountForm({step = 'ready', retry, signOut, login, busy, error, onError, onGuest, guest}) {
-  const [mode, setMode] = useState('login')
+  const [mode, setMode] = useState('choose')
   const [email, setEmail] = useState('')
   const [visible, setVisible] = useState(false)
   const [sending, setSending] = useState(false)
   const register = mode === 'register'
   const reset = mode === 'reset'
-  const disabled = !!busy || sending
+  const disabled = !!busy || sending || step === 'restoring'
 
   function change(next) {
     setMode(next)
@@ -78,40 +85,55 @@ function AccountForm({step = 'ready', retry, signOut, login, busy, error, onErro
   if (step === 'blocked' || step === 'expired') {
     return <div className="authStatus">
       <ShieldAlert/>
-      <h1>{step === 'expired' ? 'Session expired' : 'Workspace unavailable'}</h1>
+      <h2 id="account-heading">{step === 'expired' ? 'Session expired' : 'Workspace unavailable'}</h2>
       <p role="alert">{error}</p>
       {step === 'blocked' && <button className="primary" disabled={!!busy} onClick={retry}>Try again</button>}
       <button className={step === 'expired' ? 'primary' : 'authLink'} disabled={!!busy} onClick={signOut}>Back to sign in</button>
     </div>
   }
 
-  if (step !== 'ready') {
+  if (step === 'checking') {
     return <div className="authStatus" role="status">
       <LoaderCircle className="authSpinner"/>
-      <h1>{step === 'restoring' ? 'Checking your session' : 'Opening your workspace'}</h1>
+      <h2 id="account-heading">Opening your workspace</h2>
     </div>
   }
 
   if (mode === 'sent') {
     return <div className="authStatus" role="status">
       <MailCheck/>
-      <h1>Check your inbox</h1>
+      <h2 id="account-heading">Check your inbox</h2>
       <p>If an account exists for <strong>{email}</strong>, you’ll receive a password reset link.</p>
       <button className="primary" onClick={() => change('login')}>Back to sign in</button>
     </div>
   }
 
+  if (mode === 'choose') {
+    return <>
+      <h2 id="account-heading">Sign in to SilentLeak</h2>
+      <div className="authMethods">
+        {firebaseConfigured && <GoogleButton login={login} disabled={disabled}/>}
+        <button type="button" className="primary" disabled={disabled} onClick={() => change('login')}>
+          <Mail/> Sign in with email
+        </button>
+      </div>
+      <p>New to SilentLeak?{' '}
+        <button type="button" className="authLink" disabled={disabled} onClick={() => change('register')}>Create an account</button>
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">{busy}</p>}
+      <button type="button" className="authLink authGuest" disabled={disabled} onClick={onGuest}>
+        {guest ? 'Return to guest workspace' : 'Continue as guest'} <ArrowRight/>
+      </button>
+    </>
+  }
+
   return <>
-    <h1>{reset ? 'Reset password' : register ? 'Create an account' : 'Welcome back'}</h1>
-    {reset ? <p>Enter your email address to request a password reset link.</p> :
-      <p>{register ? 'Already have an account?' : 'New to SilentLeak?'}{' '}
-        <button type="button" className="authLink" disabled={disabled}
-          onClick={() => change(register ? 'login' : 'register')}>{register ? 'Sign in' : 'Create an account'}</button>
-      </p>}
-    {!reset && firebaseConfigured && <>
-      <GoogleButton login={login} disabled={disabled}/>
-      <div className="authDivider">or use email</div>
-    </>}
+    <button className="authLink authBack" type="button" disabled={disabled} onClick={() => change(reset ? 'login' : 'choose')}>
+      <ArrowLeft/> Back
+    </button>
+    <h2 id="account-heading">{reset ? 'Reset password' : register ? 'Create an account' : 'Sign in with email'}</h2>
+    {reset && <p>Enter your email address to request a password reset link.</p>}
     <form onSubmit={submit} onChange={() => error && onError('')} aria-busy={disabled}>
       <label htmlFor="auth-email">Email address</label>
       <input id="auth-email" name="email" type="email" autoComplete="email" required
@@ -141,10 +163,5 @@ function AccountForm({step = 'ready', retry, signOut, login, busy, error, onErro
         {disabled ? <LoaderCircle className="authSpinner"/> : <ArrowRight/>}
       </button>
     </form>
-    {reset ? <button className="authLink authGuest" disabled={disabled} onClick={() => change('login')}>
-      <ArrowLeft/> Back to sign in
-    </button> : <button className="authLink authGuest" disabled={disabled} onClick={onGuest}>
-      {guest ? 'Return to guest workspace' : 'Continue as guest'} <ArrowRight/>
-    </button>}
   </>
 }

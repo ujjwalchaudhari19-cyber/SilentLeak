@@ -62,9 +62,9 @@ for(const [path,props] of Object.entries({
  if(/NaN|undefined|Infinity/.test(html)) throw new Error(path)
  console.log(path,html.length)
 }
-const AuthPage = (await server.ssrLoadModule('/src/components/AuthPage.jsx')).default
-const authView = step => render(React.createElement(AuthPage,{step}))
-assert.match(authView('ready'),/autocomplete="current-password"/i)
+const AuthDialog = (await server.ssrLoadModule('/src/components/AuthDialog.jsx')).default
+const authView = step => render(React.createElement(AuthDialog,{step}))
+assert.match(authView('ready'),/Sign in with email/)
 assert.match(authView('blocked'),/Try again/)
 assert.doesNotMatch(authView('expired'),/Try again/)
 assert.doesNotMatch(authView('checking'),/auth-password/)

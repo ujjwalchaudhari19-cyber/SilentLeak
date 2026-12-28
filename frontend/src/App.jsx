@@ -4,7 +4,7 @@ import {CalendarDays, FileUp, FlaskConical, X, Activity, ChartNoAxesColumn, Hist
 import * as api from './api/client'
 import {date, money, signed} from './format'
 import Header from './components/Header'
-import AuthPage from './components/AuthPage'
+import AuthDialog from './components/AuthDialog'
 import UploadPanel from './components/UploadPanel'
 import {IncidentList, Progress, DemoStore} from './components/Incidents'
 import AlertsFeed from './components/AlertsFeed'
@@ -38,7 +38,7 @@ function Investigation({alert:a, replay, replayError, tab, setTab}) {
   </article>
 }
 
-export default function App({route, finishEntry}) {
+export default function App({route, finishEntry, dismissEntry}) {
   const [session,setSession] = useState(null)
   const [authStep,setAuthStep] = useState('restoring')
   const [pending,setPending] = useState(null)
@@ -147,6 +147,10 @@ export default function App({route, finishEntry}) {
     setError('')
     setModal(name)
     dialog.current?.showModal()
+  }
+  function openAccount() {
+    setAuthError('')
+    setModal('account')
   }
   function close() {
     if (route === 'upload') finishEntry()
@@ -348,21 +352,30 @@ export default function App({route, finishEntry}) {
     })
   }
   const links = [['Overview',LayoutDashboard],['Incidents',Bell],['Regions',Activity],['Replay',History]]
-  if (!session && !['dashboard','upload','login'].includes(route)) return null
-  if (route === 'login' || !session) {
-    const showForm = route === 'login' && !original && session?.mode !== 'user'
-    const restoringLogin = showForm && authStep === 'restoring'
-    let step = authStep
-    if (restoringLogin) step = 'ready'
-    if (!showForm && authStep === 'ready') step = 'checking'
-    return <AuthPage step={step} login={login} busy={restoringLogin ? 'Checking session…' : busy}
-      error={authError} onError={setAuthError}
-      retry={() => pending ? connect(pending) : location.reload()}
-      signOut={signOut} guest={session?.mode === 'guest'}
-      onGuest={() => session ? finishEntry() : login('guest')}/>
+  if (!['dashboard','upload','login'].includes(route)) return null
+  const accountDialog = <AuthDialog step={authStep} login={login} busy={busy}
+    error={authError} onError={setAuthError} signOut={signOut}
+    retry={() => pending ? connect(pending) : location.reload()}
+    onDismiss={() => {
+      if (authStep === 'ready') setAuthError('')
+      if (session && route !== 'login') setModal(null)
+      else dismissEntry()
+    }}
+    guest={session?.mode === 'guest'}
+    onGuest={() => {
+      if (!session) login('guest')
+      else if (route === 'login') finishEntry()
+      else setModal(null)
+    }}/>
+  if (route === 'login') return accountDialog
+  if (!session) {
+    if (authStep === 'blocked' || authStep === 'expired') return accountDialog
+    return <p className="workspaceLoading" role="status">
+      {authStep === 'restoring' ? 'Checking your session' : 'Opening your workspace'}…
+    </p>
   }
   return <div className={dense ? 'workspace dense' : 'workspace'}>
-    <Header session={session} verified={verified} onLogin={() => {setAuthError(''); location.hash='login'}} onSignOut={signOut} busy={!!busy || !!original} workspaces={workspaces} workspace={workspace} onWorkspace={switchWorkspace} onBrand={() => navigate('Overview')}/>
+    <Header session={session} verified={verified} onLogin={openAccount} onSignOut={signOut} busy={!!busy || !!original} workspaces={workspaces} workspace={workspace} onWorkspace={switchWorkspace} onBrand={() => navigate('Overview')}/>
     <div className={collapsed ? 'shell folded' : 'shell'}>
     <nav className="rail" aria-label="Workspace">
       <button className="fold" aria-label="Toggle sidebar" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><PanelLeft/><span>Collapse</span></button>
@@ -443,9 +456,10 @@ export default function App({route, finishEntry}) {
         <label className="density"><input type="checkbox" checked={dense} onChange={e => setDense(e.target.checked)}/> Compact alerts and charts</label>
         <p>This preference is saved in this browser.</p><button className="primary" onClick={close}>Done</button></>}
       {modal === 'upload' && canScan && <UploadPanel submit={scan} submitDatabase={databaseScan} busy={busy} demoUrl={api.demoUrl}
-        guest={session.mode === 'guest'} onLogin={() => {close(); setAuthError(''); location.hash='login'}}/>}
+        guest={session.mode === 'guest'} onLogin={() => {close(); openAccount()}}/>}
       {modal === 'ticket' && <TicketPreview ticket={ticket} busy={busy}/>}
       {modal && error && <p role="alert">{error}</p>}
     </dialog>
+    {modal === 'account' && accountDialog}
   </div>
 }

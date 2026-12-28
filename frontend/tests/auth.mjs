@@ -46,17 +46,22 @@ const auth = globalThis.testAuth = {
 }
 try {
   const api = await server.ssrLoadModule('/src/api/client.js')
-  const Page = (await server.ssrLoadModule('/src/components/AuthPage.jsx')).default
-  assert.match(render(React.createElement(Page)), /Continue with Google/)
+  const Dialog = (await server.ssrLoadModule('/src/components/AuthDialog.jsx')).default
+  const Site = (await server.ssrLoadModule('/src/Site.jsx')).default
+  const landing = render(React.createElement(Site, {initialRoute:'top'}))
+  assert.doesNotMatch(landing, /class="authDialog"/)
   const App = (await server.ssrLoadModule('/src/App.jsx')).default
-  const firstFrame = render(React.createElement(App, {route:'login'}))
+  const firstFrame = render(React.createElement(Site, {initialRoute:'login'}))
+  assert.ok(firstFrame.includes(landing), 'The landing page stays behind the dialog')
+  assert.match(firstFrame, /<dialog class="authDialog"/)
+  assert.match(firstFrame, /Close sign-in/)
   assert.match(firstFrame, /Continue with Google/)
-  assert.match(firstFrame, /autocomplete="current-password"/i)
-  assert.doesNotMatch(firstFrame, /Revenue overview|Connect to SilentLeak|Privacy check pending|<dialog/)
+  assert.match(firstFrame, /Sign in with email/)
+  assert.doesNotMatch(firstFrame, /Revenue overview|Connect to SilentLeak|Privacy check pending|authPage|authArtwork|auth-password/)
   for (const step of ['checking', 'blocked', 'expired']) {
-    const screen = render(React.createElement(Page, {step, error:'Verification failed'}))
-    assert.match(screen, /class="authPage"/)
-    assert.doesNotMatch(screen, /Revenue overview|Connect to SilentLeak|Privacy check pending|<dialog/)
+    const screen = render(React.createElement(Dialog, {step, error:'Verification failed'}))
+    assert.match(screen, /<dialog class="authDialog"/)
+    assert.doesNotMatch(screen, /Revenue overview|Connect to SilentLeak|Privacy check pending|authPage/)
     if (step === 'checking') assert.match(screen, /Opening your workspace/)
     else assert.match(screen, /Verification failed/)
   }
