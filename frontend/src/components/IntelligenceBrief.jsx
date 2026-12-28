@@ -2,15 +2,50 @@ import React from 'react'
 import {Activity, AlertTriangle, CheckCircle2, HelpCircle, Layers, ShieldCheck, TrendingDown} from 'lucide-react'
 import {compact, date, money, signed} from '../format'
 
-export function OverviewIntelligence({alerts = [], items = []}) {
-  const activeAlerts = alerts.filter(a => a.status !== 'false_alarm')
-  const dailyAtRisk = activeAlerts.reduce((sum, a) => sum + (Number(a.daily_loss_inr) || 0), 0)
-  const projected7d = activeAlerts.reduce(
-    (sum, a) => sum + (Number(a.intelligence?.forecast?.projected_7d_loss_inr) || Number(a.daily_loss_inr || 0) * 7),
-    0
+// A shared group can include disjoint segments. Only conflicting values on
+// the same dimension prove that two segments cover different payments.
+function segment(alert) {
+  const dimensions = alert.intelligence?.segment_dimensions
+  if (!dimensions?.length || dimensions.length !== alert.tags?.length) return {}
+  return Object.fromEntries(dimensions.map((key, index) => [key, alert.tags[index]]))
+}
+
+export function revenueEstimate(alerts) {
+  const candidates = alerts.map(alert => ({alert, scope: segment(alert)}))
+  // Prefer broad estimates to their children. Within a scope use the latest
+  // recovery window, then the largest loss. Keep the feed's ranking intact.
+  candidates.sort((a, b) =>
+    Object.keys(a.scope).length - Object.keys(b.scope).length ||
+    (b.alert.leak_dates?.[0] || '').localeCompare(a.alert.leak_dates?.[0] || '') ||
+    b.alert.daily_loss_inr - a.alert.daily_loss_inr
   )
+  const included = []
+  let partial = false
+  let daily = 0
+  let projected = 0
+  for (const {alert, scope} of candidates) {
+    const overlaps = included.filter(other =>
+      Object.keys(other).every(key => !(key in scope) || scope[key] === other[key])
+    )
+    if (overlaps.length) {
+      // A child is already covered. For intersecting or unknown scopes,
+      // disclose that a full total cannot be inferred from alert estimates.
+      if (!overlaps.some(other => Object.keys(other).length &&
+        Object.keys(other).every(key => scope[key] === other[key]))) partial = true
+      continue
+    }
+    included.push(scope)
+    daily += alert.daily_loss_inr
+    projected += alert.intelligence?.forecast?.projected_7d_loss_inr ?? alert.daily_loss_inr * 7
+  }
+  return {daily, projected, partial}
+}
+
+export function OverviewIntelligence({alerts = [], items = [], dataEnd}) {
+  const activeAlerts = alerts.filter(a => a.status !== 'false_alarm')
+  const risk = revenueEstimate(activeAlerts)
   const recoveredItems = items.filter(i => i.progress?.stage === 'resolved')
-  const recoveredDaily = recoveredItems.reduce((sum, i) => sum + (Number(i.alert?.daily_loss_inr) || 0), 0)
+  const recovered = revenueEstimate(recoveredItems.map(i => i.alert))
 
   const confScores = activeAlerts
     .map(a => a.intelligence?.confidence?.score)
@@ -24,23 +59,22 @@ export function OverviewIntelligence({alerts = [], items = []}) {
       .map(a => a.intelligence?.group_id)
       .filter(Boolean)
   )
-  const lastDate = alerts.length
-    ? alerts
-        .flatMap(a => a.leak_dates || [])
-        .sort()
-        .at(-1)
-    : null
+  const lastAlert = alerts.flatMap(a => a.leak_dates || []).sort().at(-1)
+  const lastCheck = items.map(i => i.progress?.checked_on).filter(Boolean).sort().at(-1)
+  const lastDate = dataEnd || lastAlert || lastCheck
 
   return (
     <section className="intelStrip" aria-label="Revenue intelligence summary">
       <div className="intelCard">
         <small><TrendingDown/>Revenue at risk / day</small>
-        <strong>{money(dailyAtRisk)}</strong>
-        <span>{projected7d > 0 ? `${compact(projected7d)} projected over 7d` : 'No active leaks'}</span>
+        <strong>{money(risk.daily)}</strong>
+        <span>{activeAlerts.length ? `${compact(risk.projected)} projected over 7d` : 'No active leaks'}</span>
+        {risk.partial && <span>Partial estimate · overlapping segments excluded</span>}
       </div>
       <div className="intelCard">
         <small><CheckCircle2/>Recovered / day</small>
-        <strong>{money(recoveredDaily)}</strong>
+        <strong>{money(recovered.daily)}</strong>
+        {recovered.partial && <span>Partial estimate · overlapping segments excluded</span>}
         <span>{recoveredItems.length} resolved {recoveredItems.length === 1 ? 'incident' : 'incidents'}</span>
       </div>
       <div className="intelCard">
@@ -64,7 +98,7 @@ export function OverviewIntelligence({alerts = [], items = []}) {
         </span>
       </div>
       <div className="intelCard">
-        <small><Activity/>Latest data window</small>
+        <small><Activity/>{dataEnd || lastAlert ? 'Latest data window' : lastCheck ? 'Last recovery check' : 'Latest data window'}</small>
         <strong>{lastDate ? date(lastDate) : '—'}</strong>
         <span>Zero raw rows retained</span>
       </div>

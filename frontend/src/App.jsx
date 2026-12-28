@@ -6,7 +6,7 @@ import {date, money, signed} from './format'
 import Header from './components/Header'
 import AuthDialog from './components/AuthDialog'
 import UploadPanel from './components/UploadPanel'
-import {IncidentList, Progress, DemoStore} from './components/Incidents'
+import {IncidentList, Progress, DemoStore, DemoOutcome} from './components/Incidents'
 import AlertsFeed from './components/AlertsFeed'
 import FeedbackBar from './components/FeedbackBar'
 import TicketPreview from './components/TicketPreview'
@@ -50,6 +50,7 @@ export default function App({route, finishEntry, dismissEntry}) {
     catch { return false }
   })
   const [updates,setUpdates] = useState(false)
+  const [historyPending,setHistoryPending] = useState(false)
   useEffect(()=>{
     try { window.localStorage.setItem('compactAlerts',dense ? 'yes' : 'no') }
     catch { /* The preference stays in memory if storage is disabled. */ }
@@ -59,6 +60,7 @@ export default function App({route, finishEntry, dismissEntry}) {
   const [workspace,setWorkspace] = useState('')
   const [items,setItems] = useState([])
   const [original,setOriginal] = useState(null)
+  const [demoScenario,setDemoScenario] = useState(null)
   const role = workspaces.find(choice => choice.id === workspace)?.role
   const canScan = !original && role === 'owner'
   const canReview = !!original || role === 'owner' || role === 'analyst'
@@ -66,6 +68,7 @@ export default function App({route, finishEntry, dismissEntry}) {
   const [ranking,setRanking] = useState('')
   const [verified,setVerified] = useState(null)
   const [alerts,setAlerts] = useState(null)
+  const [dataEnd,setDataEnd] = useState(null)
   const [selected,select] = useState(null)
   const [revision,setRevision] = useState(0)
   const [replay,setReplay] = useState(null)
@@ -83,7 +86,7 @@ export default function App({route, finishEntry, dismissEntry}) {
   const related = current ? items.filter(i=>i!==item && (i.alert.alert_id===selected ||
     (i.alert.leak_dates.some(d=>current.leak_dates.includes(d)) && i.alert.tags.some(t=>current.tags.includes(t))))) : []
   useEffect(()=>{
-    if (!session || busy || original || !alerts || updates || route!=='dashboard') return
+    if (!session || busy || original || !alerts || updates || historyPending || route!=='dashboard') return
     let active = true
     const timer = setInterval(async()=>{
       if (document.hidden) return
@@ -93,7 +96,7 @@ export default function App({route, finishEntry, dismissEntry}) {
       } catch { /* Preserve the current view until the next refresh. */ }
     },60000)
     return ()=>{active=false;clearInterval(timer)}
-  },[session,busy,original,alerts,items,updates,route])
+  },[session,busy,original,alerts,items,updates,historyPending,route])
   function openItem(row) {
     setRanking('')
     select(row.alert.alert_id)
@@ -106,18 +109,49 @@ export default function App({route, finishEntry, dismissEntry}) {
     const records = await api.history()
     display(result,records)
   }
+  async function finishScan(result) {
+    // The write has succeeded. Close the submission form before fetching
+    // history so a failed read can never offer to repeat the write.
+    display(result)
+    setHistoryPending(true)
+    close()
+    await reload(result)
+  }
   function simulate(scenario) {
     run('Scanning demo…',async()=>{
-      if (!original) {
-        const guest = await api.startDemo()
-        setOriginal({session, workspace, workspaces})
+      const recovery = scenario === 'recovery' || scenario === 'recurrence'
+      const monitoring = items.some(i => i.progress.stage === 'monitoring' || i.progress.stage === 'resolved')
+      const linked = original && recovery && monitoring &&
+        (demoScenario === 'release' || demoScenario === 'recovery')
+      // Independent examples reuse dates and segment IDs. A new guest keeps
+      // previous feedback and recovery checks out of the next example.
+      const guest = linked ? null : await api.startDemo()
+      let result
+      try {
+        if (recovery && !linked) {
+          const {alerts: baseline} = await api.simulate('release')
+          const incident = baseline[0]
+          if (!incident) throw new Error('The recovery demo needs a starting incident.')
+          await api.feedback(incident.alert_id, 'real_leak', incident.leak_dates[0])
+          await api.change(incident, 'monitor', incident.leak_dates.at(-1))
+          if (scenario === 'recurrence') await api.simulate('recovery')
+        }
+        result = scenario==='release' ? await api.scan(null) : await api.simulate(scenario)
+      } catch (error) {
+        if (guest) {
+          await api.exitDemo(session)
+          api.setWorkspace(workspace === workspaces[0]?.id ? '' : workspace)
+        }
+        throw error
+      }
+      if (guest) {
+        if (!original) setOriginal({session, workspace, workspaces, dataEnd})
         setWorkspace('')
         setWorkspaces([])
         setSession(guest)
-        display(null)
       }
-      await reload(scenario==='release' ? await api.scan(null) : await api.simulate(scenario))
-      close()
+      setDemoScenario(scenario)
+      await finishScan(result)
     })
   }
   function exitDemo() {
@@ -131,7 +165,7 @@ export default function App({route, finishEntry, dismissEntry}) {
         setWorkspaces(original.workspaces)
         setSession(original.session)
         setOriginal(null)
-        display(result, records)
+        display({...result, data_end:original.dataEnd}, records)
       } catch (error) {
         if (error.code === 'WORKSPACE_DENIED') {
           api.setWorkspace('')
@@ -159,6 +193,8 @@ export default function App({route, finishEntry, dismissEntry}) {
     setError('')
   }
   function display(result,records=[]) {
+    setDataEnd(result?.data_end ?? null)
+    setHistoryPending(false)
     setUpdates(false)
     setItems(records)
     setRanking('')
@@ -297,13 +333,13 @@ export default function App({route, finishEntry, dismissEntry}) {
       finishEntry()
     } else if (route === 'dashboard' || route === 'upload') {
       if (!session) login('guest')
-      else if (route === 'upload' && canScan) show('upload')
+      else if (route === 'upload' && canScan && !historyPending) show('upload')
       else if (route === 'upload') finishEntry()
     } else {
       dialog.current?.close()
       setModal(null)
     }
-  }, [route,authStep,session])
+  }, [route,authStep,session,historyPending])
   useEffect(() => {
     if (!selected || !current || page !== 'Investigation' || tab !== 'Replay') return
     let active = true
@@ -319,14 +355,12 @@ export default function App({route, finishEntry, dismissEntry}) {
   function scan(file, dates) {
     run('Scanning payments…', async () => {
       const result = await api.scan(file, dates)
-      await reload(result)
-      close()
+      await finishScan(result)
     })
   }
   function databaseScan(credentials) {
     run('Reading database aggregates…',async()=>{
-      await reload(await api.scanDatabase(credentials))
-      close()
+      await finishScan(await api.scanDatabase(credentials))
     })
   }
   function draft() {
@@ -393,19 +427,27 @@ export default function App({route, finishEntry, dismissEntry}) {
           {page==='Investigation' && dates && <div className="period"><CalendarDays/>{date(dates[0])} – {date(dates.at(-1))}, {dates.at(-1).slice(0,4)}</div>}
         </div>
         <div className="actions">
-          {api.demoUrl && <button disabled={!!busy || !session} onClick={() => show('demo')}><FlaskConical/>Demo store</button>}
-          {canScan && <button disabled={!!busy} onClick={() => show('upload')} className="primary"><FileUp/>New scan</button>}
+          {api.demoUrl && <button disabled={!!busy || !session || historyPending} onClick={() => show('demo')}><FlaskConical/>Demo store</button>}
+          {canScan && <button disabled={!!busy || historyPending} onClick={() => show('upload')} className="primary"><FileUp/>New scan</button>}
         </div>
       </div>
       {updates && <div className="demoNotice" role="status">Incident data has changed<button disabled={!!busy} onClick={()=>run('Refreshing…',async()=>reload(await api.feed()))}>Refresh</button></div>}
       {!modal && error && <p className="notice" role="alert">{error}</p>}
       {!modal && busy && <div className="progress" role="status">{busy}</div>}
-      {page==='Overview' && alerts && <OverviewIntelligence alerts={alerts} items={items}/>}
+      {original && page==='Overview' && !historyPending && <DemoOutcome scenario={demoScenario} alerts={alerts}/>}
+      {historyPending && <div className="demoNotice" role="status">
+        <span>Scan saved · {alerts.length} {alerts.length === 1 ? 'alert' : 'alerts'} detected. {busy ? 'Loading incident history…' : 'Incident history is unavailable.'}</span>
+        <button disabled={!!busy} onClick={()=>run('Loading incidents…',async()=>{
+          const [result, records] = await Promise.all([api.feed(), api.history()])
+          display({...result, data_end:dataEnd}, records)
+        })}>Retry loading results</button>
+      </div>}
+      {!historyPending && page==='Overview' && alerts && <OverviewIntelligence alerts={alerts} items={items} dataEnd={dataEnd}/>}
       {!!alerts?.length && <div className="totals">
         {Object.entries({open:'Awaiting review', confirmed_leak:'Confirmed leaks', false_alarm:'False alarms'}).map(([key,label]) =>
           <div key={key}>{label}<strong>{alerts.filter(a => a.status === key).length}</strong></div>)}
       </div>}
-      {page==='Regions' && <Regions items={items.filter(i=>i.current)} open={openItem}/>}
+      {!historyPending && page==='Regions' && <Regions items={items.filter(i=>i.current)} open={openItem}/>}
       {page==='Overview' && items.some(i=>i.progress.fixed_on) && <section className="records watchlist">
         <div className="heading"><h3>Recovery checks</h3><button onClick={()=>navigate('Incidents')}>All incidents <ArrowRight/></button></div>
         {items.filter(i=>i.progress.fixed_on).slice(0,3).map(i=>
@@ -414,7 +456,7 @@ export default function App({route, finishEntry, dismissEntry}) {
             <span>{i.progress.checked_on ? i.progress.rate+'% · '+i.progress.recovery : 'Awaiting enough data'}<small>{i.progress.checked_on && 'Checked '+i.progress.checked_on}</small></span>
           </button>)}
       </section>}
-      {page==='Regions' ? null : page!=='Investigation' && alerts ? <IncidentList key={page+revision} overview={page==='Overview'} history={items} items={page==='Overview' ? rankedItems : items} open={openItem}/> : current ? <div className="layout">
+      {historyPending || page==='Regions' ? null : page!=='Investigation' && alerts ? <IncidentList key={page+revision} overview={page==='Overview'} history={items} items={page==='Overview' ? rankedItems : items} open={openItem}/> : current ? <div className="layout">
         <aside>
           {item.current && <AlertsFeed alerts={alerts} selected={selected} onSelect={id => openItem(currentById.get(id))}/>}
           <Progress key={selected+start} item={item} related={related} open={openItem} busy={!!busy || !canReview}
@@ -451,7 +493,7 @@ export default function App({route, finishEntry, dismissEntry}) {
         <p>Export one row per day and payment segment. Include attempts, successful payments and total attempted value in rupees. Omit personal details.</p>
         <a href={api.demoUrl} download>Download example CSV</a>
         <p>Choose New scan, drop your file and add any promotion dates. Select Review CSV to check coverage before scanning.</p>
-        {canScan && <button className="primary" disabled={!!busy} onClick={() => setModal('upload')}>New scan</button>}</>}
+        {canScan && <button className="primary" disabled={!!busy || historyPending} onClick={() => setModal('upload')}>New scan</button>}</>}
       {modal === 'settings' && <><h2>Display settings</h2>
         <label className="density"><input type="checkbox" checked={dense} onChange={e => setDense(e.target.checked)}/> Compact alerts and charts</label>
         <p>This preference is saved in this browser.</p><button className="primary" onClick={close}>Done</button></>}

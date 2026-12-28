@@ -39,3 +39,14 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build production bundle
         run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/ujjwal/requirements.txt
+      - name: Install API and browser dependencies
+        run: |
+          python -m pip install -r ../backend/ujjwal/requirements.txt
+          npx playwright install --with-deps chromium
+      - name: Run desktop and mobile browser regressions
+        run: npm run test:browser

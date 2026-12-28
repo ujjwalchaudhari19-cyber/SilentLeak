@@ -71,6 +71,26 @@ def test_shared_engine_round_trip(live_engine, source):
     assert client.get("/api/privacy/status").json()["zero_raw_data_retained"] is True
 
 
+def test_database_and_csv_return_identical_alerts(live_engine, monkeypatch):
+    from ..routes import scan
+
+    raw = ENGINE_DEMO.read_bytes()
+    monkeypatch.setenv("SILENTLEAK_DATABASE_HOSTS", "localhost")
+    monkeypatch.setattr(scan, "fetch_database_csv", lambda *args: raw)
+    database = live_engine.post("/api/scan/database", json={
+        "host": "localhost",
+        "database": "store",
+        "username": "reader",
+        "password": "test-only",
+        "start_date": "2026-11-10",
+        "end_date": "2026-12-11",
+    })
+    csv = upload(live_engine, raw)
+    assert database.status_code == csv.status_code == 200
+    assert database.json()["alerts"] == csv.json()["alerts"]
+    assert database.json()["data_end"] == csv.json()["data_end"]
+
+
 def test_deduplicated_upload(live_engine):
     raw = ENGINE_DEMO.read_bytes()
     result = upload(live_engine, raw.rstrip() + b"\n" + raw.splitlines()[1] + b"\n")
@@ -126,6 +146,54 @@ def test_history_recovery_and_isolation(live_engine):
     client.headers["Authorization"] = "Bearer " + token
     assert history() == []
     assert client.post("/api/incidents", json=monitor).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("scenario", "count", "top_slice"),
+    [
+        ("release", 1, "UPI × iPhone × Maharashtra"),
+        ("healthy", 0, None),
+        ("method", 4, "Card"),
+        ("regional", 6, "Karnataka"),
+        ("multiple", 2, "Card × Android × Karnataka"),
+        ("low_volume", 0, None),
+        ("gradual", 1, "UPI × iPhone × Maharashtra"),
+        ("promotion", 0, None),
+        ("duplicate", 1, "UPI × iPhone × Maharashtra"),
+        ("recovery", 0, None),
+        ("recurrence", 1, "UPI × iPhone × Maharashtra"),
+    ],
+)
+def test_demo_scenarios(live_engine, scenario, count, top_slice):
+    response = live_engine.post(f"/api/demo/{scenario}")
+    assert response.status_code == 200
+    alerts = response.json()["alerts"]
+    assert len(alerts) == count
+    if top_slice:
+        assert alerts[0]["slice"] == top_slice
+    if scenario in ("method", "regional", "multiple", "gradual"):
+        assert all(alert["release_hint"] is None for alert in alerts)
+    if scenario == "gradual":
+        assert alerts[0]["intelligence"]["forecast"]["trend"] == "accelerating"
+    if scenario == "duplicate":
+        assert alerts == live_engine.post("/api/demo/release").json()["alerts"]
+    if scenario == "multiple":
+        assert alerts[1]["slice"] == "UPI × iPhone × Maharashtra"
+    assert live_engine.get("/api/alerts").json()["alerts"] == alerts
+    for alert in alerts:
+        replay = live_engine.get("/api/replay/" + alert["alert_id"])
+        assert replay.status_code == 200
+        assert len(replay.json()["days"]) == 21
+
+
+def test_invalid_demo_preserves_current_results(live_engine):
+    saved = live_engine.post("/api/demo/release").json()["alerts"]
+    response = live_engine.post("/api/demo/invalid")
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert "cannot exceed payment attempts" in error["message"]
+    assert error["details"]["line"] == 321
+    assert live_engine.get("/api/alerts").json()["alerts"] == saved
 
 
 def test_quality_preserves_feed(live_engine):

@@ -6,12 +6,12 @@ import QuickSelect from './QuickSelect'
 
 const topics = [
   ['priority','What should I check first?',/priority|prioriti|rank|first|urgent|biggest/],
+  ['impact','How much revenue is at risk?',/\b(money|revenue|loss(?:es)?|lost|impact|cost|rupees?|inr|risk)\b|₹/],
   ['history','Has this happened before?',/history|past|before|again|recurr|previous/],
   ['recovery','Did the fix work?',/recover|fix|resolv|back to normal/],
   ['baseline','How is the baseline calculated?',/baseline|weekday|median|normal/],
   ['release','Was there a release?',/release|version|update|deploy/],
   ['engineering','What should my developer check?',/developer|engineer|debug|investigat|check|next/],
-  ['impact','How much revenue is at risk?',/money|revenue|loss|lost|impact|cost|rupee|risk|much/],
   ['why','Why did this alert trigger?',/why|trigger|cause|explain|success|drop|fail|happened/]
 ]
 
@@ -40,7 +40,7 @@ export function Ask({alert:a}) {
       {messages.map((m,i)=><div key={i}><b>{m.text}</b><p>{m.answer}</p></div>)}
       {busy && <p>Checking the incident…</p>}
     </div>
-    <div className="filters">{topics.slice(0,3).map(([topic,text])=><button key={topic} disabled={busy} onClick={()=>ask(text)}>{text}</button>)}</div>
+    <div className="filters">{topics.filter(([topic])=>['priority','history','recovery'].includes(topic)).map(([topic,text])=><button key={topic} disabled={busy} onClick={()=>ask(text)}>{text}</button>)}</div>
     <form className="actions" onSubmit={e=>{e.preventDefault();ask(question)}}>
       <input id="ask-question" name="ask_question" aria-label="Question about this incident" maxLength={180} placeholder="Why did this alert trigger?" value={question} onChange={e=>setQuestion(e.target.value)}/>
       <button className="primary" disabled={busy || !question.trim()} aria-label="Ask"><Send/></button>
@@ -107,12 +107,13 @@ export function Delivery({id}) {
   }
   return <section className="delivery">
     {!data && <button disabled={busy} onClick={preview}>Review delivery options</button>}
-    {data && !Object.keys(data.targets).length && <p>No destinations configured. The reviewed summary is available below.</p>}
-    {data && <><label>Send a separate incident summary
-      <QuickSelect label="Delivery destination" value={channel} onChange={setChannel}
-        options={[{value:'',label:'Select a destination'},...Object.entries(data.targets).map(([value,target])=>({value,label:value+' · '+target}))]}/></label>
-      {channel && <><pre>{data.title+'\n'+data.body}</pre>
-        <button disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Approve and send to '+data.targets[channel]}</button></>}
+    {data && <>
+      {Object.keys(data.targets).length ? <label>Send a separate incident summary
+        <QuickSelect label="Delivery destination" value={channel} onChange={setChannel} disabled={busy}
+          options={[{value:'',label:'Select a destination'},...Object.entries(data.targets).map(([value,target])=>({value,label:value+' · '+target}))]}/></label>
+        : <p>No destinations configured.</p>}
+      <pre>{data.title+'\n'+data.body}</pre>
+      {channel && <button disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Approve and send to '+data.targets[channel]}</button>}
     </>}
     <p role="status">{message}</p>
   </section>

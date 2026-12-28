@@ -136,7 +136,7 @@ def fetch_database_csv(dsn, start_date, end_date):
 @router.post("/scan/database", response_model_exclude_unset=True)
 async def scan_database(
     data: DatabaseScan, request: Request, owner: Owner, conn: Database
-):
+) -> ScanResult:
     if request.app.state.production and owner.startswith("guest_"):
         raise problem(403, "SIGN_IN_REQUIRED", "Sign in to connect a store database.")
     raw = await run_in_threadpool(read_database, data)

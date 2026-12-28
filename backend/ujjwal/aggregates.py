@@ -24,7 +24,7 @@ SENSITIVE = re.compile(
 )
 
 
-def check_bucket(row):
+def check_bucket(row, line=None):
     day = row["date"]
     if date.fromisoformat(day).isoformat() != day:
         raise ValueError
@@ -33,12 +33,12 @@ def check_bucket(row):
     if len(row["state"].strip()) <= 2:
         raise ValueError
     attempts, successes = row["attempts"], row["successes"]
-    if (
-        not attempts.isdecimal()
-        or not successes.isdecimal()
-        or int(successes) > int(attempts)
-    ):
+    if not attempts.isdecimal() or not successes.isdecimal():
         raise ValueError
+    if int(successes) > int(attempts):
+        raise problem(
+            422, "VALIDATION_ERROR", "Successful payments cannot exceed payment attempts.", line=line
+        )
     amount = float(row["attempted_amount_inr"])
     if not math.isfinite(amount) or amount < 0:
         raise ValueError
@@ -66,7 +66,7 @@ def validate_csv(raw: bytes) -> int:
             line = rows.line_num
             if not values:
                 continue
-            check_bucket(dict(zip(header, values, strict=True)))
+            check_bucket(dict(zip(header, values, strict=True)), line)
             count += 1
         if not count:
             raise ValueError

@@ -186,6 +186,7 @@ def enrich_alerts(
             "storewide_daily_series": storewide_series,
             "slice_daily_series": build_slice_series(item["daily_df"]),
             "intelligence": {
+                "segment_dimensions": list(item["dims"]),
                 "confidence": compute_confidence(item),
                 "forecast": forecast_revenue_loss(item),
                 "correlation": correlate_root_cause(item, df, release_hint=release_hint),

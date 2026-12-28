@@ -112,6 +112,7 @@ def scan(state, conn, owner, raw, promos):
         alerts = [Alert.model_validate(a) for a in results]
         replays = build_replays(engine, df, alerts, set(skip_dates).union(promos))
         scan_id = "scn_" + uuid4().hex
+        data_end = pd.Timestamp(df["date"].max()).date()
         with db.write(conn):
             reranker.rank(conn, owner, alerts, state.min_labels)
             db.store_feed(conn, owner, scan_id, alerts, replays)
@@ -126,6 +127,7 @@ def scan(state, conn, owner, raw, promos):
         del df, raw
     return ScanResult(
         scan_id=scan_id,
+        data_end=data_end,
         validation=validation,
         alerts=alerts,
         zero_raw_data_retained=True,

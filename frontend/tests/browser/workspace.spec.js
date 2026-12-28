@@ -1,0 +1,138 @@
+import {test, expect} from '@playwright/test'
+import {fileURLToPath} from 'node:url'
+import {randomUUID} from 'node:crypto'
+
+const sample = fileURLToPath(new URL('../../../backend/shreeyash/engine/demo_data.csv', import.meta.url))
+const button = (page, name) => page.getByRole('button', {name, exact:true})
+
+async function checkWidth(page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  expect(overflow).toBeLessThanOrEqual(1)
+}
+
+async function enter(page) {
+  await page.goto('/#top')
+  await checkWidth(page)
+  await button(page,'Sign in').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Revenue overview'})).toHaveCount(0)
+  await checkWidth(page)
+  await button(page,'Continue as guest').click()
+  await expect(button(page,'New scan')).toBeEnabled()
+  await checkWidth(page)
+}
+
+async function demo(page, name) {
+  await button(page,'Demo store').click()
+  await button(page,'Demo scenario').click()
+  await page.getByRole('option',{name, exact:true}).click()
+  await button(page,'Scan demo store').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText(name,{exact:true})).toBeVisible()
+  await checkWidth(page)
+}
+
+test('guest entry, regional risk, keyboard filters and incident review',async ({page})=>{
+  await enter(page)
+  await demo(page,'Regional drop')
+  await expect(page.locator('.intelStrip')).toContainText('₹1,50,506')
+  await expect(page.locator('.record')).toHaveCount(6)
+  await button(page,'Incidents').click()
+  await button(page,'Status').click()
+  await page.keyboard.press('Tab')
+  await expect(button(page,'Status')).toHaveAttribute('aria-expanded','false')
+  await expect(button(page,'Severity')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('listbox')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await page.getByLabel('From',{exact:true}).fill('2026-12-11')
+  await page.getByLabel('To',{exact:true}).fill('2026-12-09')
+  await expect(button(page,'CSV')).toBeDisabled()
+  await page.getByLabel('To',{exact:true}).fill('2026-12-11')
+  await page.locator('.record').first().click()
+  await expect(button(page,'Draft bug ticket')).toBeVisible()
+  await checkWidth(page)
+  await button(page,'Draft bug ticket').click()
+  await expect(button(page,'Copy Ticket (Markdown)')).toBeVisible()
+  await button(page,'Close').click()
+  await button(page,'Exit demo').click()
+  await expect(page.locator('.record')).toHaveCount(0)
+})
+
+test('saved scan retries history without submitting twice',async ({page})=>{
+  await enter(page)
+  await button(page,'New scan').click()
+  await page.locator('input[type=file]').setInputFiles(sample)
+  await button(page,'Review CSV').click()
+  await expect(button(page,'Run scan')).toBeEnabled()
+  let writes = 0
+  await page.route('**/api/scan',route=>{writes++;return route.continue()})
+  await page.route('**/api/incidents',route=>route.abort(),{times:1})
+  await button(page,'Run scan').click()
+  await expect(page.getByText(/Scan saved · 1 alert/)).toBeVisible()
+  await expect(page.locator('.intelStrip')).toHaveCount(0)
+  await button(page,'Retry loading results').click()
+  await expect(page.locator('.intelStrip')).toContainText('₹39,680')
+  await expect(page.locator('.record')).toHaveCount(1)
+  expect(writes).toBe(1)
+})
+
+test('recovery and recurrence work without a prior scan',async ({page})=>{
+  await enter(page)
+  await demo(page,'After the fix')
+  await expect(page.locator('.recoveryRow')).toContainText('recovered')
+  await demo(page,'Returning failure')
+  await expect(page.locator('.recoveryRow')).toContainText('regressed')
+  await expect(page.locator('.record')).toHaveCount(1)
+})
+
+test('account, delivery preview and revenue question', async ({page})=>{
+  await page.goto('/#login')
+  await button(page,'Create an account').click()
+  const password = randomUUID()
+  await page.getByLabel('Email address').fill(randomUUID()+'@example.com')
+  await page.getByLabel('Password',{exact:true}).fill(password)
+  await page.getByLabel('Confirm password').fill(password)
+  await checkWidth(page)
+  await button(page,'Create account').click()
+  await expect(button(page,'Account menu')).toBeVisible()
+  await button(page,'New scan').click()
+  await page.getByRole('tab',{name:'PostgreSQL'}).click()
+  await page.getByLabel('Port',{exact:true}).fill('0')
+  await expect(page.getByRole('alert')).toContainText('whole-number port')
+  await expect(button(page,'Connect and scan')).toBeDisabled()
+  await checkWidth(page)
+  await page.getByRole('tab',{name:'CSV file'}).click()
+  await page.locator('input[type=file]').setInputFiles(sample)
+  await button(page,'Review CSV').click()
+  await button(page,'Run scan').click()
+  await button(page,'Investigate').click()
+  await button(page,'Review delivery options').click()
+  await expect(page.locator('.delivery pre')).toContainText('Payment success drop')
+  await expect(button(page,'Delivery destination')).toHaveCount(0)
+  await page.getByLabel('Question about this incident').fill('How much revenue was lost before the fix?')
+  await button(page,'Ask').click()
+  await expect(page.getByRole('log')).toContainText('Estimated daily loss is ₹39,680')
+  await checkWidth(page)
+  await button(page,'Account menu').click()
+  await button(page,'Sign out').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+})
+
+test('landing navigation and dismissing sign-in',async ({page,isMobile})=>{
+  await page.goto('/#top')
+  if (isMobile) {
+    await button(page,'Navigation').click()
+    await expect(page.getByRole('link',{name:'Privacy'})).toBeVisible()
+    await checkWidth(page)
+    await page.keyboard.press('Escape')
+    await expect(button(page,'Navigation')).toHaveAttribute('aria-expanded','false')
+  }
+  await button(page,'Sign in').click()
+  await button(page,'Sign in with email').click()
+  await button(page,'Show password').click()
+  await expect(page.getByLabel('Password',{exact:true})).toHaveAttribute('type','text')
+  await button(page,'Close sign-in').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('heading',{name:/Find failed payments/})).toBeVisible()
+})

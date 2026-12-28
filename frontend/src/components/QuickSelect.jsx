@@ -11,7 +11,13 @@ export default function QuickSelect({value,options,onChange,label,className='',d
   useEffect(()=>{
     if(!open)return
     const close=e=>{if(!root.current?.contains(e.target))setOpen(false)}
-    const escape=e=>{if(e.key==='Escape'){setOpen(false);trigger.current?.focus()}}
+    const escape=e=>{
+      if(e.key==='Escape'){
+        e.preventDefault()
+        setOpen(false)
+        trigger.current?.focus()
+      }
+    }
     document.addEventListener('pointerdown',close)
     document.addEventListener('keydown',escape)
     rows.current[active]?.focus()
@@ -37,9 +43,10 @@ export default function QuickSelect({value,options,onChange,label,className='',d
     setOpen(false)
     trigger.current?.focus()
   }
-  return <div className={'quickSelect '+className} ref={root}>
+  return <div className={'quickSelect '+className} ref={root}
+    onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) setOpen(false)}}>
     <button ref={trigger} type="button" className="quickTrigger" aria-label={label} disabled={disabled}
-      aria-haspopup="listbox" aria-expanded={open} onKeyDown={keydown}
+      aria-haspopup="listbox" aria-expanded={open} tabIndex={open ? -1 : 0} onKeyDown={keydown}
       onClick={()=>{if(!open)setActive(selected);setOpen(!open)}}>
       <span>{options[selected]?.label}</span><ChevronDown/>
     </button>

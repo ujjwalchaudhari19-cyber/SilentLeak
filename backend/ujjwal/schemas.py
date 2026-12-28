@@ -118,6 +118,7 @@ class BaselineMeta(Contract):
 
 
 class AlertIntelligence(Contract):
+    segment_dimensions: list[Literal["payment_method", "device", "state"]] | None = None
     confidence: ConfidenceScore
     forecast: RevenueForecast
     correlation: RootCauseCorrelation
@@ -156,6 +157,11 @@ class Alert(Contract):
 
     @model_validator(mode="after")
     def validate_window(self):
+        dimensions = self.intelligence.segment_dimensions if self.intelligence else None
+        if dimensions is not None and (
+            not dimensions or len(set(dimensions)) != len(dimensions) or len(dimensions) != len(self.tags)
+        ):
+            raise ValueError("Expected one distinct dimension per segment tag")
         if any((b - a).days != 1 for a, b in zip(self.leak_dates, self.leak_dates[1:])):
             raise ValueError("Expected three consecutive leak dates")
         if self.detected_day != self.leak_start_day + 2:
@@ -220,6 +226,7 @@ class Validation(Contract):
 
 class ScanResult(Contract):
     scan_id: str
+    data_end: date
     validation: Validation
     alerts: list[Alert]
     zero_raw_data_retained: bool

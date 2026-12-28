@@ -12,6 +12,26 @@ const scenarios = {
   recovery:'After the fix', recurrence:'Returning failure', invalid:'Invalid payment counts'
 }
 
+const explanations = {
+  release: 'Compare the affected segment with its baseline and check the release timing.',
+  healthy: 'Payment success stayed close to the baseline.',
+  method: 'Compare the card payment alert with its device and region breakdowns.',
+  regional: 'The Karnataka alert includes the narrower segments listed below.',
+  multiple: 'Two separate payment segments declined at the same time.',
+  low_volume: 'The affected segment had only 8 attempts per day. Detection requires at least 30.',
+  gradual: 'The success rate fell each day. Open the incident to see the accelerating loss.',
+  promotion: 'Payment volume doubled while success rates stayed near their baseline.',
+  duplicate: 'The repeated payment bucket was counted once. Compare the result with the release demo.',
+  recovery: 'Three days of payments after the fix show whether the segment recovered.',
+  recurrence: 'The same segment declined again after recovery. Compare the two incident windows.',
+  invalid: 'One row has more successful payments than attempts. The scan should reject it.'
+}
+
+export function DemoOutcome({scenario,alerts}) {
+  if (!scenario || !alerts) return null
+  return <p className="notice"><strong>{scenarios[scenario]}</strong> · {explanations[scenario]}</p>
+}
+
 export function DemoStore({run,busy}) {
   const [scenario,setScenario] = useState('release')
   return <>
@@ -21,7 +41,9 @@ export function DemoStore({run,busy}) {
       <QuickSelect label="Demo scenario" value={scenario} onChange={setScenario}
         options={Object.entries(scenarios).map(([value,label])=>({value,label}))}/>
     </label>
-    <p>To test recovery, scan the release scenario, confirm the leak and mark the fix on the last incident day. Then scan “After the fix” in the same demo session.</p>
+    <p>{explanations[scenario]}</p>
+    {['recovery','recurrence'].includes(scenario) && <p>These demos use a monitored release incident from this session or set up a synthetic one automatically.</p>}
+    {scenario==='release' && <p>To track your own fix, confirm the leak, mark the fix on the last incident day and select “After the fix”.</p>}
     <button disabled={!!busy} className="primary" onClick={()=>run(scenario)}>{busy || (scenario==='release' ? 'Load Demo Dataset' : 'Scan demo store')}</button>
   </>
 }
@@ -61,7 +83,8 @@ export function IncidentList({items,open,overview,history=items}) {
   const [severity,setSeverity] = useState('')
   const [from,setFrom] = useState('')
   const [to,setTo] = useState('')
-  const rows = items.filter(({alert:a,progress:p}) =>
+  const invalidRange = from && to && from > to
+  const rows = invalidRange ? [] : items.filter(({alert:a,progress:p}) =>
     (!tag || a.tags.includes(tag)) && (!stage || p.stage===stage) && (!severity || severity===a.severity) &&
     (!from || a.leak_dates.at(-1)>=from) && (!to || a.leak_dates[0]<=to) &&
     [a.slice,a.release_hint,a.trigger].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
@@ -99,7 +122,7 @@ export function IncidentList({items,open,overview,history=items}) {
         <QuickSelect label="Status" value={stage} onChange={setStage} options={[{value:'',label:'All statuses'},...Object.entries(labels).map(([value,label])=>({value,label}))]}/>
         <QuickSelect label="Severity" value={severity} onChange={setSeverity} options={[{value:'',label:'All severities'},...['P1','P2','P3'].map(value=>({value,label:value}))]}/>
         {!overview && <><label htmlFor="incident-from">From <input id="incident-from" name="incident_from" type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
-          <label htmlFor="incident-to">To <input id="incident-to" name="incident_to" type="date" value={to} onChange={e=>setTo(e.target.value)}/></label></>}
+          <label htmlFor="incident-to">To <input id="incident-to" name="incident_to" type="date" aria-invalid={!!invalidRange} value={to} onChange={e=>setTo(e.target.value)}/></label></>}
       </div>
       {rows.map(item=>{
         const {alert:a,progress:p}=item
@@ -109,7 +132,10 @@ export function IncidentList({items,open,overview,history=items}) {
           <b>{money(a.daily_loss_inr)} / day</b><ArrowUpRight/>
         </button>
       })}
-      {!rows.length && <p>{items.length ? 'No incidents match these filters.' : 'No incidents recorded here yet.'}</p>}
+      {invalidRange && <p role="alert">Choose an end date on or after the start date.</p>}
+      {!invalidRange && !rows.length && <p>{items.length ? 'No incidents match these filters.' :
+        overview && history.length ? 'No alerts in the latest scan. Open Incidents to review earlier investigations.' :
+        'No incidents recorded here yet.'}</p>}
       {!!rows.length && <p>Each row covers one detection window. Overlapping losses should not be added together.</p>}
     </section>
   </>

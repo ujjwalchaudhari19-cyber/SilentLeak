@@ -2,3 +2,9 @@
 .env
 .env.*
 !.env.example
+.local_pg/
+test_leak_upload.csv
+silentleak_mock_postgres.sql
+seed_cloud_postgres.py
+*-firebase-adminsdk-*.json
+contex.md

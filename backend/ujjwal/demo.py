@@ -53,10 +53,13 @@ def fixture(scenario: Scenario):
             "method",
         ):
             row[6] = str(round(int(attempts) * 0.91))
+        # Keep the release change specific to the release and recovery stories.
+        if scenario in ("regional", "method", "multiple", "gradual"):
+            row[4] = "4.1"
         if (
             (scenario == "regional" and state == "Karnataka")
             or (scenario == "method" and method == "Card")
-            or (scenario == "multiple" and device == "Desktop" and method == "Card")
+            or (scenario == "multiple" and device == "Android" and method == "Card")
         ):
             row[6] = str(round(int(attempts) * 0.42))
         if scenario == "promotion":
@@ -72,7 +75,7 @@ def fixture(scenario: Scenario):
         if target and scenario == "low_volume":
             row[5:] = ["8", "2", "5120"]
         if scenario in ("recovery", "recurrence"):
-            for offset in range(3, 7 if scenario == "recurrence" else 4, 3):
+            for offset in ((3, 6) if scenario == "recurrence" else (3,)):
                 copy = row.copy()
                 copy[0] = (date.fromisoformat(day) + timedelta(days=offset)).isoformat()
                 if target and offset == 3:
@@ -80,7 +83,8 @@ def fixture(scenario: Scenario):
                     copy[4] = "4.3"
                 extra.append(copy)
     if scenario == "duplicate":
-        extra.append(rows[0])
+        # Repeat the exact bucket to exercise the engine's keep-first rule.
+        extra.append(rows[0].copy())
     if scenario == "invalid":
         rows[-1][6] = str(int(rows[-1][5]) + 1)
     output = io.StringIO()
