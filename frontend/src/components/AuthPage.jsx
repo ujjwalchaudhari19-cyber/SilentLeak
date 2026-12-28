@@ -1,5 +1,5 @@
 import React, {useState} from 'react'
-import {ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, MailCheck, ShieldAlert, UserPlus} from 'lucide-react'
+import {ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle, MailCheck, ShieldAlert} from 'lucide-react'
 import {firebaseConfigured} from '../firebase'
 import {resetPassword} from '../api/client'
 import Brand from './Brand'
@@ -10,7 +10,7 @@ function GoogleButton({login, disabled}) {
     const url = new URL(location.href)
     url.hostname = 'localhost'
     url.hash = 'login'
-    return <a className="localGoogle" href={url.href}>Select Google account on localhost <ArrowRight/></a>
+    return <a className="localGoogle" href={url.href}>Continue with Google on localhost <ArrowRight/></a>
   }
   return <button type="button" className="localGoogle" disabled={disabled} onClick={() => login('google')}>
     <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -18,12 +18,24 @@ function GoogleButton({login, disabled}) {
       <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.99.66-2.25 1.06-3.71 1.06-2.87 0-5.31-1.94-6.18-4.55H2.16v2.84A11 11 0 0 0 12 23z"/>
       <path fill="#FBBC05" d="M5.82 14.09a6.6 6.6 0 0 1 0-4.18V7.07H2.16a11 11 0 0 0 0 9.86z"/>
       <path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.84 6.07l3.66 2.84c.87-2.61 3.31-4.55 6.18-4.55z"/>
-    </svg>Choose or add Google account
+    </svg>Continue with Google
   </button>
 }
 
-export default function AuthPage({step = 'ready', retry, signOut, login, busy, error, onError, onGuest, guest, session}) {
-  const [mode, setMode] = useState('choose')
+export default function AuthPage(props) {
+  return <main className="authPage">
+    <div className="authArtwork">
+      <Brand/>
+      <div className="authHeadline">See where revenue<br/><em>slips away.</em></div>
+    </div>
+    <div className="authPanel">
+      <div className="authContent"><AccountForm {...props}/></div>
+    </div>
+  </main>
+}
+
+function AccountForm({step = 'ready', retry, signOut, login, busy, error, onError, onGuest, guest}) {
+  const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [visible, setVisible] = useState(false)
   const [sending, setSending] = useState(false)
@@ -64,63 +76,42 @@ export default function AuthPage({step = 'ready', retry, signOut, login, busy, e
   }
 
   if (step === 'blocked' || step === 'expired') {
-    return <div className="accountModal authStatus">
+    return <div className="authStatus">
       <ShieldAlert/>
-      <h2>{step === 'expired' ? 'Session expired' : 'Workspace unavailable'}</h2>
+      <h1>{step === 'expired' ? 'Session expired' : 'Workspace unavailable'}</h1>
       <p role="alert">{error}</p>
       {step === 'blocked' && <button className="primary" disabled={!!busy} onClick={retry}>Try again</button>}
-      <button className={step === 'expired' ? 'primary' : 'authLink'} disabled={!!busy} onClick={signOut}>Choose account</button>
+      <button className={step === 'expired' ? 'primary' : 'authLink'} disabled={!!busy} onClick={signOut}>Back to sign in</button>
     </div>
   }
 
   if (step !== 'ready') {
-    return <div className="accountModal authStatus" role="status">
+    return <div className="authStatus" role="status">
       <LoaderCircle className="authSpinner"/>
-      <h2>{step === 'restoring' ? 'Checking your session' : 'Opening your workspace'}</h2>
+      <h1>{step === 'restoring' ? 'Checking your session' : 'Opening your workspace'}</h1>
     </div>
   }
 
   if (mode === 'sent') {
-    return <div className="accountModal authStatus" role="status">
+    return <div className="authStatus" role="status">
       <MailCheck/>
-      <h2>Check your inbox</h2>
+      <h1>Check your inbox</h1>
       <p>If an account exists for <strong>{email}</strong>, you’ll receive a password reset link.</p>
       <button className="primary" onClick={() => change('login')}>Back to sign in</button>
     </div>
   }
 
-  if (mode === 'choose') {
-    return <div className="accountModal">
-      <Brand/>
-      <h2>Select an account</h2>
-      <p>Choose an existing account or add a new one to continue.</p>
-      {session?.mode === 'user' && session.email && (
-        <div className="activeAccountChip">
-          <span>Signed in as <b>{session.email}</b></span>
-          <button type="button" className="authLink" disabled={disabled} onClick={onGuest}>Continue</button>
-        </div>
-      )}
-      {firebaseConfigured && <GoogleButton login={login} disabled={disabled}/>}
-      <div className="accountActions">
-        <button type="button" disabled={disabled} onClick={() => change('login')}>
-          Sign in with email <ArrowRight/>
-        </button>
-        <button type="button" disabled={disabled} onClick={() => change('register')}>
-          <UserPlus/> Add new account
-        </button>
-      </div>
-      <button type="button" className="authLink authGuest" disabled={disabled} onClick={onGuest}>
-        {guest ? 'Continue as guest' : 'Use guest workspace'} <ArrowRight/>
-      </button>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  }
-
-  return <div className="accountModal">
-    <button type="button" className="authLink authBack" disabled={disabled} onClick={() => change('choose')}>
-      <ArrowLeft/> Back to accounts
-    </button>
-    <h2>{reset ? 'Reset password' : register ? 'Add an account' : 'Sign in with email'}</h2>
+  return <>
+    <h1>{reset ? 'Reset password' : register ? 'Create an account' : 'Welcome back'}</h1>
+    {reset ? <p>Enter your email address to request a password reset link.</p> :
+      <p>{register ? 'Already have an account?' : 'New to SilentLeak?'}{' '}
+        <button type="button" className="authLink" disabled={disabled}
+          onClick={() => change(register ? 'login' : 'register')}>{register ? 'Sign in' : 'Create an account'}</button>
+      </p>}
+    {!reset && firebaseConfigured && <>
+      <GoogleButton login={login} disabled={disabled}/>
+      <div className="authDivider">or use email</div>
+    </>}
     <form onSubmit={submit} onChange={() => error && onError('')} aria-busy={disabled}>
       <label htmlFor="auth-email">Email address</label>
       <input id="auth-email" name="email" type="email" autoComplete="email" required
@@ -146,9 +137,14 @@ export default function AuthPage({step = 'ready', retry, signOut, login, busy, e
       </div>}
       {error && <p role="alert">{error}</p>}
       <button className="primary" disabled={disabled}>
-        {sending ? 'Sending…' : busy || (reset ? 'Send reset link' : register ? 'Add account' : 'Sign in')}
+        {sending ? 'Sending…' : busy || (reset ? 'Send reset link' : register ? 'Create account' : 'Sign in')}
         {disabled ? <LoaderCircle className="authSpinner"/> : <ArrowRight/>}
       </button>
     </form>
-  </div>
+    {reset ? <button className="authLink authGuest" disabled={disabled} onClick={() => change('login')}>
+      <ArrowLeft/> Back to sign in
+    </button> : <button className="authLink authGuest" disabled={disabled} onClick={onGuest}>
+      {guest ? 'Return to guest workspace' : 'Continue as guest'} <ArrowRight/>
+    </button>}
+  </>
 }

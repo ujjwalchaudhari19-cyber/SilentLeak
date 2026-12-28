@@ -143,7 +143,7 @@ export default function App({route, finishEntry}) {
     dialog.current?.showModal()
   }
   function close() {
-    if (route === 'login' || route === 'upload') finishEntry()
+    if (route === 'upload') finishEntry()
     dialog.current?.close()
     setModal(null)
     setError('')
@@ -198,6 +198,7 @@ export default function App({route, finishEntry}) {
       display(result, records)
       setPending(null)
       setAuthStep('ready')
+      if (route === 'login' && location.hash === '#login') finishEntry()
     } catch (err) {
       setAuthError(err.status === 401 ? 'This session has expired. Sign in again to continue.' : err.message)
       setAuthStep(err.status === 401 ? 'expired' : 'blocked')
@@ -210,8 +211,6 @@ export default function App({route, finishEntry}) {
     try {
       const account = await api.authenticate(action, credentials)
       await connect(account)
-      if (modal === 'account') close()
-      else if (action === 'guest' && location.hash === '#login') finishEntry()
     } catch (err) {
       setAuthError(err.message)
       if (action === 'guest') setAuthStep('blocked')
@@ -264,11 +263,10 @@ export default function App({route, finishEntry}) {
   }, [])
   useEffect(() => {
     if (authStep !== 'ready' || location.hash.slice(1) !== route) return
-    if (original && ['login','upload'].includes(route)) {
+    if (route === 'login' && (session?.mode === 'user' || original)) {
       finishEntry()
-    } else if (route === 'login') {
-      if (!session) login('guest')
-      show('account')
+    } else if (original && route === 'upload') {
+      finishEntry()
     } else if (route === 'dashboard' || route === 'upload') {
       if (!session) login('guest')
       else if (route === 'upload' && canScan) show('upload')
@@ -327,8 +325,20 @@ export default function App({route, finishEntry}) {
   }
   const links = [['Overview',LayoutDashboard],['Incidents',Bell],['Regions',Activity],['Replay',History]]
   if (!session && !['dashboard','upload','login'].includes(route)) return null
+  if (route === 'login' || !session) {
+    const showForm = route === 'login' && !original && session?.mode !== 'user'
+    const restoringLogin = showForm && authStep === 'restoring'
+    let step = authStep
+    if (restoringLogin) step = 'ready'
+    if (!showForm && authStep === 'ready') step = 'checking'
+    return <AuthPage step={step} login={login} busy={restoringLogin ? 'Checking session…' : busy}
+      error={authError} onError={setAuthError}
+      retry={() => pending ? connect(pending) : location.reload()}
+      signOut={signOut} guest={session?.mode === 'guest'}
+      onGuest={() => session ? finishEntry() : login('guest')}/>
+  }
   return <div className={dense ? 'workspace dense' : 'workspace'}>
-    <Header session={session} verified={verified} onLogin={() => {setAuthError(''); show('account')}} onSignOut={signOut} busy={!!busy || !!original} workspaces={workspaces} workspace={workspace} onWorkspace={switchWorkspace} onBrand={() => navigate('Overview')}/>
+    <Header session={session} verified={verified} onLogin={() => {setAuthError(''); location.hash='login'}} onSignOut={signOut} busy={!!busy || !!original} workspaces={workspaces} workspace={workspace} onWorkspace={switchWorkspace} onBrand={() => navigate('Overview')}/>
     <div className={collapsed ? 'shell folded' : 'shell'}>
     <nav className="rail" aria-label="Workspace">
       <button className="fold" aria-label="Toggle sidebar" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><PanelLeft/><span>Collapse</span></button>
@@ -393,7 +403,7 @@ export default function App({route, finishEntry}) {
         <h2>{alerts ? 'No alerts to review' : 'Connect to SilentLeak'}</h2>
         {alerts ? <><p>Start a new scan with your payment totals or try the synthetic store first.</p>
           <button className="plain" onClick={() => show('guide')}>View CSV requirements <ArrowRight/></button></> :
-          <button onClick={() => session ? run('Loading alerts…', async () => reload(await api.feed())) : login('guest')}>Retry</button>}
+          <button onClick={() => run('Loading alerts…', async () => reload(await api.feed()))}>Retry</button>}
       </section>}
     </main>
     </div>
@@ -411,11 +421,6 @@ export default function App({route, finishEntry}) {
       {modal === 'upload' && canScan && <UploadPanel submit={scan} submitDatabase={databaseScan} busy={busy} demoUrl={api.demoUrl}
         guest={session.mode === 'guest'} onLogin={() => {close(); setAuthError(''); location.hash='login'}}/>}
       {modal === 'ticket' && <TicketPreview ticket={ticket} busy={busy}/>}
-      {modal === 'account' && <AuthPage login={login} busy={busy} error={authError} onError={setAuthError}
-        step={authStep} session={session}
-        retry={() => pending ? connect(pending) : location.reload()}
-        signOut={signOut} guest={session?.mode === 'guest'}
-        onGuest={() => { close(); if (!session) login('guest') }}/>}
       {modal && error && <p role="alert">{error}</p>}
     </dialog>
   </div>
