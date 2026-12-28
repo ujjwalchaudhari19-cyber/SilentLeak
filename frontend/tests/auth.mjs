@@ -48,6 +48,23 @@ try {
   const api = await server.ssrLoadModule('/src/api/client.js')
   const Page = (await server.ssrLoadModule('/src/components/AuthPage.jsx')).default
   assert.match(render(React.createElement(Page)), /Continue with Google/)
+  const App = (await server.ssrLoadModule('/src/App.jsx')).default
+  const firstFrame = render(React.createElement(App, {route:'login'}))
+  assert.match(firstFrame, /Continue with Google/)
+  assert.match(firstFrame, /autocomplete="current-password"/i)
+  assert.doesNotMatch(firstFrame, /Revenue overview|Connect to SilentLeak|Privacy check pending|<dialog/)
+  for (const step of ['checking', 'blocked', 'expired']) {
+    const screen = render(React.createElement(Page, {step, error:'Verification failed'}))
+    assert.match(screen, /class="authPage"/)
+    assert.doesNotMatch(screen, /Revenue overview|Connect to SilentLeak|Privacy check pending|<dialog/)
+    if (step === 'checking') assert.match(screen, /Opening your workspace/)
+    else assert.match(screen, /Verification failed/)
+  }
+  for (const route of ['dashboard','upload']) {
+    const waiting = render(React.createElement(App, {route}))
+    assert.match(waiting, /Checking your session/)
+    assert.doesNotMatch(waiting, /Revenue overview|Connect to SilentLeak/)
+  }
   const requests = []
   globalThis.fetch = async (url, options) => {
     requests.push({url, ...options})

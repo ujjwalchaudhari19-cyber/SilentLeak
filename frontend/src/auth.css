@@ -10,6 +10,7 @@
   background:#041d16 url('/auth-payment-chip.jpg') center 64% / cover no-repeat;
 }
 .authArtwork .brand {width:max-content;color:#f9fff9}
+.authArtwork .brand img {filter:brightness(0) invert(1)}
 .authArtwork .brand:focus-visible {outline-color:white}
 .authHeadline {
   margin-top:clamp(52px,10vh,140px);
@@ -140,16 +141,3 @@
   .userToggle span {display:none}
   .userMenu {margin-left:auto}
 }
-
-.accountModal{display:grid;gap:14px;min-width:min(380px,82vw);padding:8px 4px}
-.accountModal h2{margin:0;font:600 22px/1.2 "Geist Variable",sans-serif;letter-spacing:-.02em;color:var(--ink)}
-.accountModal p{margin:0;font-size:14px;color:var(--muted);line-height:1.5}
-.accountModal .brand{margin-bottom:4px}
-.accountModal form{display:grid;gap:10px}
-.accountModal .primary{justify-content:center;width:100%}
-.accountActions{display:grid;gap:8px}
-.accountActions button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:500 14px/1.2 "Geist Variable",sans-serif;cursor:pointer}
-.accountActions button:hover{background:#f3f6f4}
-.accountActions button svg{width:16px;height:16px}
-.activeAccountChip{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:#e8f0ec;font-size:13px;color:var(--ink)}
-.authBack{justify-self:start;padding:0;margin-bottom:2px}

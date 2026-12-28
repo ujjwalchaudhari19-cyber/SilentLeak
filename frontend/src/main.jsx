@@ -30,7 +30,7 @@ function Site() {
   }
   return <>
     {!isDashboard && <Landing open={page => { location.hash = page }}/>}
-    {visited && <div hidden={!isDashboard}><App route={route} finishEntry={finishEntry}/></div>}
+    {(isDashboard || visited) && <div hidden={!isDashboard}><App route={route} finishEntry={finishEntry}/></div>}
   </>
 }
 
